@@ -1,5 +1,11 @@
 # type_converting
 
+> ## ⬇️ 이 파일 하나만 받으면 됩니다
+> **[`langflow_component/SourceToIcebergDDL.py`](langflow_component/SourceToIcebergDDL.py)**
+>
+> Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 이 파일 내용을 통째로 붙여 넣고 저장하세요.
+> 별도 설치는 필요 없습니다. 원천 DDL / Iceberg DDL 은 텍스트(Message)로 출력됩니다.
+
 Langflow 커스텀 컴포넌트 **원천 → Iceberg DDL**.
 
 엑셀(원천 시스템 테이블/컬럼 정의)을 Langflow 에서 파싱한 결과를 받아서
