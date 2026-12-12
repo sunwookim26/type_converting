@@ -1,0 +1,12 @@
+# 고객사 메타데이터/산출물은 절대 커밋하지 않음
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+out/
+samples/
+config.json
+
+__pycache__/
+*.pyc
+.venv/
