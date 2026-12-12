@@ -1,0 +1,1043 @@
+# ===================================================================================
+# ddlconv core: 원천 테이블/컬럼 메타데이터 → 원천 DDL / Iceberg DDL / 매핑 리포트
+#
+# - 표준 라이브러리만 사용 (Langflow 커스텀 컴포넌트에 그대로 붙여 넣을 수 있게)
+# - 흐름: 행(dict) 목록 → Table/Column → 중간(canonical) 타입 → 타겟 타입 렌더링
+# - 타입 규칙 추가/수정은 "원천별 매핑 규칙" 구역의 *_RULES 딕셔너리만 고치면 된다
+# ===================================================================================
+import csv
+import io
+import math
+import re
+from collections import OrderedDict
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
+
+# -----------------------------------------------------------------------------------
+# 1. 모델
+# -----------------------------------------------------------------------------------
+# 중간 타입 종류
+BOOLEAN = "BOOLEAN"
+TINYINT = "TINYINT"            # -128~127
+SMALLINT = "SMALLINT"
+INT = "INT"
+BIGINT = "BIGINT"
+DECIMAL = "DECIMAL"
+REAL = "REAL"                  # 4바이트 부동소수
+DOUBLE = "DOUBLE"
+STRING = "STRING"
+BINARY = "BINARY"
+DATE = "DATE"
+TIME = "TIME"
+TIMESTAMP = "TIMESTAMP"        # 타임존 없음
+TIMESTAMP_TZ = "TIMESTAMP_TZ"  # 타임존 있음
+UUID = "UUID"
+
+MAX_DECIMAL_PRECISION = 38
+
+
+class Canonical:
+    def __init__(self, kind, length=None, precision=None, scale=None, fixed=False, warnings=None):
+        self.kind = kind
+        self.length = length          # 문자/바이너리 길이 (참고용, Iceberg 는 길이 제약 없음)
+        self.precision = precision    # DECIMAL 전체 자릿수
+        self.scale = scale            # DECIMAL 소수 자릿수
+        self.fixed = fixed            # CHAR 처럼 고정 길이였는지
+        self.warnings = list(warnings or [])
+
+    def __repr__(self):
+        return f"Canonical({self.describe()})"
+
+    def describe(self) -> str:
+        if self.precision is not None:
+            return f"{self.kind}({self.precision},{self.scale})"
+        if self.length is not None:
+            return f"{self.kind}({self.length})"
+        return self.kind
+
+
+class Column:
+    def __init__(self, name, source_type, precision=None, scale=None, is_pk=False, is_max=False,
+                 nullable=None, comment=None, row_no=None):
+        self.name = name
+        self.source_type = source_type   # 메타에 적힌 타입 원문
+        self.precision = precision       # 문자형이면 길이로 해석
+        self.scale = scale
+        self.is_pk = is_pk
+        self.is_max = is_max             # varchar(max) 등
+        self.nullable = nullable
+        self.comment = comment
+        self.row_no = row_no             # 원본 행 번호 (리포트용)
+
+
+class Table:
+    def __init__(self, name, schema=None, columns=None):
+        self.name = name
+        self.schema = schema
+        self.columns = list(columns or [])
+
+    @property
+    def pk_columns(self) -> List[Column]:
+        return [c for c in self.columns if c.is_pk]
+
+
+# -----------------------------------------------------------------------------------
+# 2. 값/타입 파싱
+# -----------------------------------------------------------------------------------
+_PAREN = re.compile(r"\(([^()]*)\)")
+_INT = re.compile(r"-?\d+")
+
+
+def is_blank(v) -> bool:
+    if v is None:
+        return True
+    if isinstance(v, float) and math.isnan(v):      # pandas 빈 셀(NaN)
+        return True
+    s = str(v).strip()
+    return s == "" or s.lower() in ("nan", "none", "null", "nat")
+
+
+def to_int(value) -> Optional[int]:
+    if is_blank(value) or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    s = str(value).strip().replace(",", "")
+    m = _INT.fullmatch(s) or _INT.fullmatch(s.split(".")[0])
+    return int(m.group()) if m else None
+
+
+class ParsedType:
+    def __init__(self, base, args, is_max, raw):
+        self.base = base
+        self.args = args
+        self.is_max = is_max
+        self.raw = raw
+
+    def arg(self, i):
+        return self.args[i] if len(self.args) > i else None
+
+
+def parse_type(raw: str) -> ParsedType:
+    """'NUMBER(10,2)' → base NUMBER, args [10,2] / 'TIMESTAMP(6) WITH TIME ZONE' → base 'TIMESTAMP WITH TIME ZONE'."""
+    text = (raw or "").strip()
+    upper = text.upper()
+    groups = _PAREN.findall(upper)
+    args = []
+    is_max = False
+    if groups:
+        first = groups[0]
+        if "MAX" in first:
+            is_max = True
+        for part in first.split(","):
+            part = part.strip()
+            if part == "*":                       # Oracle NUMBER(*,2)
+                args.append(None)
+                continue
+            m = _INT.search(part)
+            if m:
+                args.append(int(m.group()))
+    base = re.sub(r"\s+", " ", _PAREN.sub(" ", upper)).strip()
+    return ParsedType(base, args, is_max, text)
+
+
+# -----------------------------------------------------------------------------------
+# 3. 매핑 규칙 생성기
+# -----------------------------------------------------------------------------------
+class Ctx:
+    def __init__(self, base, raw, p, s, is_max):
+        self.base = base
+        self.raw = raw
+        self.p = p              # precision 또는 길이
+        self.s = s              # scale
+        self.is_max = is_max
+
+
+Rule = Callable[[Ctx], Canonical]
+
+
+def make_ctx(col: Column) -> Ctx:
+    pt = parse_type(col.source_type)
+    if pt.args:                                   # 타입 문자열에 괄호가 있으면 그걸 우선
+        p, s = pt.arg(0), pt.arg(1)
+    else:
+        p, s = col.precision, col.scale
+    is_max = pt.is_max or col.is_max or (p is not None and p < 0)
+    if is_max:
+        p = None
+    return Ctx(pt.base, pt.raw, p, s, is_max)
+
+
+def frac_digits(ctx: Ctx) -> Optional[int]:
+    """날짜/시간 소수초 자릿수. precision 이 9 초과면(SQL Server sys.columns 의 datetime2 = 27,7) scale 사용."""
+    if ctx.p is not None and ctx.p > 9:
+        return ctx.s
+    return ctx.p
+
+
+def simple(kind: str, note: Optional[str] = None) -> Rule:
+    def _r(ctx):
+        return Canonical(kind, warnings=[note] if note else None)
+    return _r
+
+
+def string(fixed: bool = False, note: Optional[str] = None) -> Rule:
+    def _r(ctx):
+        return Canonical(STRING, length=ctx.p, fixed=fixed, warnings=[note] if note else None)
+    return _r
+
+
+def fixed_len(n: int, note: Optional[str] = None) -> Rule:
+    def _r(ctx):
+        return Canonical(STRING, length=ctx.p or n, fixed=True, warnings=[note] if note else None)
+    return _r
+
+
+def binary(note: Optional[str] = None) -> Rule:
+    def _r(ctx):
+        return Canonical(BINARY, length=ctx.p, warnings=[note] if note else None)
+    return _r
+
+
+def decimal(default_p: Optional[int] = None, default_s: Optional[int] = None,
+            fixed_p: Optional[int] = None, fixed_s: Optional[int] = None) -> Rule:
+    """DECIMAL(p,s). p 가 없으면 default, default 도 없으면 경고 후 (38,10)."""
+    def _r(ctx):
+        c = Canonical(DECIMAL)
+        p = fixed_p if fixed_p is not None else ctx.p
+        s = fixed_s if fixed_s is not None else ctx.s
+        if p is None:
+            if default_p is not None:
+                p = default_p
+                s = default_s if s is None else s
+            else:
+                s = 10 if s is None else s
+                p = 38
+                c.warnings.append(f"precision 없음('{ctx.raw}') → DECIMAL(38,{s}) 로 가정, 원천 확인 필요")
+        if s is None:
+            s = 0
+        if s < 0:
+            c.warnings.append(f"음수 scale({s}) → scale 0 으로 변환, 값 범위 확인 필요")
+            p, s = p - s, 0
+        if p > MAX_DECIMAL_PRECISION:
+            c.warnings.append(f"precision {p} > 38 → 38 로 축소, 값 손실 가능")
+            s = max(0, s - (p - MAX_DECIMAL_PRECISION))
+            p = MAX_DECIMAL_PRECISION
+        if s > p:
+            c.warnings.append(f"scale({s}) > precision({p}) → precision 을 {s} 로 맞춤")
+            p = min(s, MAX_DECIMAL_PRECISION)
+            s = min(s, p)
+        c.precision, c.scale = p, s
+        return c
+    return _r
+
+
+def float_by_bits(single_max_bits: int = 24) -> Rule:
+    """FLOAT(n): n<=24 이면 REAL, 그 이상(또는 미지정)이면 DOUBLE."""
+    def _r(ctx):
+        if ctx.p is not None and ctx.p <= single_max_bits:
+            return Canonical(REAL)
+        return Canonical(DOUBLE)
+    return _r
+
+
+def timestamp_rule(kind: str = TIMESTAMP, note: Optional[str] = None) -> Rule:
+    def _r(ctx):
+        c = Canonical(kind, warnings=[note] if note else None)
+        fd = frac_digits(ctx)
+        if fd is not None and fd > 6:
+            c.warnings.append(f"소수초 {fd}자리 → Iceberg 는 마이크로초(6자리)까지 보존, 나머지 절삭")
+        return c
+    return _r
+
+
+# -----------------------------------------------------------------------------------
+# 4. 원천별 매핑 규칙  (키: 대문자 타입명, 괄호 제외)
+# -----------------------------------------------------------------------------------
+MSSQL_RULES = {
+    "BIT": simple(BOOLEAN),
+    "TINYINT": simple(SMALLINT),                  # SQL Server tinyint 는 0~255
+    "SMALLINT": simple(SMALLINT),
+    "INT": simple(INT),
+    "BIGINT": simple(BIGINT),
+    "DECIMAL": decimal(default_p=18, default_s=0),
+    "NUMERIC": decimal(default_p=18, default_s=0),
+    "MONEY": decimal(fixed_p=19, fixed_s=4),
+    "SMALLMONEY": decimal(fixed_p=10, fixed_s=4),
+    "FLOAT": float_by_bits(),
+    "REAL": simple(REAL),
+    "DATE": simple(DATE),
+    "TIME": timestamp_rule(TIME),
+    "DATETIME": simple(TIMESTAMP),
+    "DATETIME2": timestamp_rule(),
+    "SMALLDATETIME": simple(TIMESTAMP),
+    "DATETIMEOFFSET": timestamp_rule(TIMESTAMP_TZ),
+    "CHAR": string(fixed=True),
+    "NCHAR": string(fixed=True),
+    "VARCHAR": string(),
+    "NVARCHAR": string(),
+    "TEXT": string(),
+    "NTEXT": string(),
+    "SYSNAME": string(),
+    "XML": string(note="XML → 문자열로 적재"),
+    "UNIQUEIDENTIFIER": string(),
+    "BINARY": binary(),
+    "VARBINARY": binary(),
+    "IMAGE": binary(),
+    "ROWVERSION": binary(note="rowversion 은 날짜가 아닌 8바이트 버전 값 → BINARY"),
+    "TIMESTAMP": binary(note="SQL Server timestamp 는 rowversion(8바이트 버전 값) → BINARY"),
+    "SQL_VARIANT": string(note="sql_variant → 문자열로 적재, 원천 값 형태 확인 필요"),
+    "HIERARCHYID": binary(note="hierarchyid → BINARY, 필요 시 ToString() 으로 추출 검토"),
+    "GEOGRAPHY": binary(note="geography → BINARY(WKB), 필요 시 WKT 문자열 추출 검토"),
+    "GEOMETRY": binary(note="geometry → BINARY(WKB), 필요 시 WKT 문자열 추출 검토"),
+}
+MSSQL_ALIASES = {
+    "INTEGER": "INT", "DEC": "DECIMAL", "DOUBLE PRECISION": "FLOAT", "CHARACTER": "CHAR",
+    "CHARACTER VARYING": "VARCHAR", "NATIONAL CHAR": "NCHAR", "NATIONAL CHARACTER": "NCHAR",
+    "NATIONAL CHARACTER VARYING": "NVARCHAR", "NATIONAL CHAR VARYING": "NVARCHAR",
+    "BINARY VARYING": "VARBINARY",
+}
+
+ADF_RULES = {
+    "BOOLEAN": simple(BOOLEAN),
+    "BYTE": simple(SMALLINT),
+    "SBYTE": simple(TINYINT),
+    "INT16": simple(SMALLINT),
+    "UINT16": simple(INT),
+    "INT32": simple(INT),
+    "UINT32": simple(BIGINT),
+    "INT64": simple(BIGINT),
+    "UINT64": decimal(fixed_p=20, fixed_s=0),
+    "SINGLE": simple(REAL),
+    "DOUBLE": simple(DOUBLE),
+    "DECIMAL": decimal(),
+    "STRING": string(),
+    "CHAR[]": string(),
+    "GUID": string(),
+    "BYTE[]": binary(),
+    "DATE": simple(DATE),
+    "DATETIME": simple(TIMESTAMP),
+    "DATETIMEOFFSET": simple(TIMESTAMP_TZ),
+    "TIMESPAN": string(note="TimeSpan → 원천이 time 인지 interval 인지 확인 필요, 임시로 문자열"),
+}
+ADF_ALIASES = {
+    "BOOL": "BOOLEAN", "SYSTEM.STRING": "STRING", "SYSTEM.INT32": "INT32", "SYSTEM.INT64": "INT64",
+    "SYSTEM.DECIMAL": "DECIMAL", "SYSTEM.DATETIME": "DATETIME", "SYSTEM.BOOLEAN": "BOOLEAN",
+    "SYSTEM.DOUBLE": "DOUBLE", "SYSTEM.GUID": "GUID",
+}
+
+ORACLE_RULES = {
+    "NUMBER": decimal(),                          # precision 없으면 DECIMAL(38,10) + 경고
+    "INTEGER": decimal(fixed_p=38, fixed_s=0),    # Oracle INTEGER = NUMBER(38)
+    "FLOAT": simple(DOUBLE, note="Oracle FLOAT 는 10진 NUMBER 계열 → DOUBLE 로 변환, 정밀도 확인 필요"),
+    "BINARY_FLOAT": simple(REAL),
+    "BINARY_DOUBLE": simple(DOUBLE),
+    "DATE": simple(TIMESTAMP, note="Oracle DATE 는 시분초 포함 → TIMESTAMP"),
+    "TIMESTAMP": timestamp_rule(),
+    "TIMESTAMP WITH TIME ZONE": timestamp_rule(TIMESTAMP_TZ),
+    "TIMESTAMP WITH LOCAL TIME ZONE": timestamp_rule(
+        TIMESTAMP_TZ, note="WITH LOCAL TIME ZONE → 세션 타임존 기준 추출, 추출 시 타임존 고정 필요"),
+    "INTERVAL YEAR TO MONTH": string(note="INTERVAL → 문자열로 적재"),
+    "INTERVAL DAY TO SECOND": string(note="INTERVAL → 문자열로 적재"),
+    "CHAR": string(fixed=True),
+    "NCHAR": string(fixed=True),
+    "VARCHAR2": string(),
+    "NVARCHAR2": string(),
+    "VARCHAR": string(),
+    "LONG": string(note="LONG 은 추출 제약이 많음(테이블당 1컬럼, 일부 함수 불가) 확인 필요"),
+    "CLOB": string(),
+    "NCLOB": string(),
+    "RAW": binary(),
+    "LONG RAW": binary(),
+    "BLOB": binary(),
+    "BFILE": string(note="BFILE 은 DB 밖 파일 포인터 → 내용 추출 방식 별도 검토"),
+    "ROWID": string(),
+    "UROWID": string(),
+    "XMLTYPE": string(note="XMLTYPE → 문자열(getClobVal)로 적재"),
+    "SYS.XMLTYPE": string(note="XMLTYPE → 문자열(getClobVal)로 적재"),
+}
+ORACLE_ALIASES = {
+    "INT": "INTEGER", "SMALLINT": "INTEGER", "DECIMAL": "NUMBER", "NUMERIC": "NUMBER", "DEC": "NUMBER",
+    "REAL": "FLOAT", "DOUBLE PRECISION": "FLOAT", "CHARACTER": "CHAR",
+}
+
+DB2_RULES = {
+    "BOOLEAN": simple(BOOLEAN),
+    "SMALLINT": simple(SMALLINT),
+    "INTEGER": simple(INT),
+    "BIGINT": simple(BIGINT),
+    "DECIMAL": decimal(default_p=5, default_s=0),      # Db2 기본 DECIMAL = (5,0)
+    "DECFLOAT": simple(DOUBLE, note="DECFLOAT → DOUBLE(정밀도 손실 가능). 금액이면 DECIMAL(31,x) 명시 검토"),
+    "REAL": simple(REAL),
+    "DOUBLE": simple(DOUBLE),
+    "FLOAT": simple(DOUBLE),
+    "CHAR": string(fixed=True),
+    "VARCHAR": string(),
+    "LONG VARCHAR": string(),
+    "CLOB": string(),
+    "GRAPHIC": string(fixed=True),
+    "VARGRAPHIC": string(),
+    "LONG VARGRAPHIC": string(),
+    "DBCLOB": string(),
+    "CHAR FOR BIT DATA": binary(),
+    "VARCHAR FOR BIT DATA": binary(),
+    "BINARY": binary(),
+    "VARBINARY": binary(),
+    "BLOB": binary(),
+    "DATE": simple(DATE),
+    "TIME": simple(TIME),
+    "TIMESTAMP": timestamp_rule(),
+    "XML": string(note="XML → 문자열(XMLSERIALIZE)로 적재"),
+}
+DB2_ALIASES = {
+    "INT": "INTEGER", "DEC": "DECIMAL", "NUMERIC": "DECIMAL", "NUM": "DECIMAL",
+    "DOUBLE PRECISION": "DOUBLE", "CHARACTER": "CHAR", "CHARACTER VARYING": "VARCHAR",
+    "CHAR VARYING": "VARCHAR", "CHARACTER LARGE OBJECT": "CLOB", "BINARY LARGE OBJECT": "BLOB",
+    "CHARACTER FOR BIT DATA": "CHAR FOR BIT DATA", "BOOL": "BOOLEAN",
+}
+
+
+def _mysql_bit(ctx):
+    if ctx.p in (None, 1):
+        return Canonical(BOOLEAN)
+    return Canonical(BIGINT, warnings=[f"BIT({ctx.p}) → BIGINT(비트값 정수) 로 변환"])
+
+
+def _mysql_tinyint(ctx):
+    c = Canonical(SMALLINT)
+    if ctx.p == 1:
+        c.warnings.append("TINYINT(1) 은 보통 boolean 용도 → 필요 시 BOOLEAN 으로 변경 검토")
+    return c
+
+
+MYSQL_RULES = {
+    "BIT": _mysql_bit,
+    "BOOL": simple(BOOLEAN),
+    "TINYINT": _mysql_tinyint,
+    "TINYINT UNSIGNED": simple(SMALLINT),
+    "SMALLINT": simple(SMALLINT),
+    "SMALLINT UNSIGNED": simple(INT),
+    "MEDIUMINT": simple(INT),
+    "MEDIUMINT UNSIGNED": simple(INT),
+    "INT": simple(INT),
+    "INT UNSIGNED": simple(BIGINT),
+    "BIGINT": simple(BIGINT),
+    "BIGINT UNSIGNED": decimal(fixed_p=20, fixed_s=0),
+    "DECIMAL": decimal(default_p=10, default_s=0),
+    "DECIMAL UNSIGNED": decimal(default_p=10, default_s=0),
+    "FLOAT": float_by_bits(),
+    "DOUBLE": simple(DOUBLE),
+    "DATE": simple(DATE),
+    "TIME": simple(TIME, note="MySQL TIME 은 -838:59:59~838:59:59 범위 → 24시간 초과 값 확인 필요"),
+    "DATETIME": simple(TIMESTAMP),
+    "TIMESTAMP": simple(TIMESTAMP, note="MySQL TIMESTAMP 는 세션 타임존 변환 → 추출 타임존 고정 필요"),
+    "YEAR": simple(SMALLINT),
+    "CHAR": string(fixed=True),
+    "VARCHAR": string(),
+    "TINYTEXT": string(),
+    "TEXT": string(),
+    "MEDIUMTEXT": string(),
+    "LONGTEXT": string(),
+    "ENUM": string(),
+    "SET": string(),
+    "JSON": string(note="JSON → 문자열로 적재"),
+    "BINARY": binary(),
+    "VARBINARY": binary(),
+    "TINYBLOB": binary(),
+    "BLOB": binary(),
+    "MEDIUMBLOB": binary(),
+    "LONGBLOB": binary(),
+    "GEOMETRY": binary(note="공간 타입 → BINARY(WKB)"),
+}
+MYSQL_ALIASES = {
+    "BOOLEAN": "BOOL", "INTEGER": "INT", "INTEGER UNSIGNED": "INT UNSIGNED", "DEC": "DECIMAL",
+    "NUMERIC": "DECIMAL", "FIXED": "DECIMAL", "REAL": "DOUBLE", "DOUBLE PRECISION": "DOUBLE",
+    "POINT": "GEOMETRY", "LINESTRING": "GEOMETRY", "POLYGON": "GEOMETRY",
+}
+
+_SAP_DECFLOAT = simple(DOUBLE, note="DF16/DF34(decfloat) → DOUBLE, 정밀도 손실 가능")
+SAP_ABAP_RULES = {
+    # landing zone 은 원천 그대로가 목적 → DATS/TIMS/NUMC 는 문자열 ('00000000', 앞자리 0 보존)
+    "CHAR": string(fixed=True),
+    "NUMC": string(fixed=True, note="NUMC 는 앞자리 0 을 보존해야 하므로 문자열"),
+    "DATS": fixed_len(8),
+    "TIMS": fixed_len(6),
+    "ACCP": fixed_len(6),
+    "CLNT": fixed_len(3),
+    "LANG": fixed_len(1),
+    "CUKY": fixed_len(5),
+    "UNIT": string(fixed=True),
+    "SSTRING": string(),
+    "STRING": string(),
+    "LCHR": string(),
+    "DEC": decimal(),
+    "CURR": decimal(),
+    "QUAN": decimal(),
+    "INT1": simple(SMALLINT),
+    "INT2": simple(SMALLINT),
+    "INT4": simple(INT),
+    "INT8": simple(BIGINT),
+    "PREC": simple(SMALLINT),
+    "FLTP": simple(DOUBLE),
+    "D16D": _SAP_DECFLOAT, "D34D": _SAP_DECFLOAT,
+    "DF16_DEC": _SAP_DECFLOAT, "DF34_DEC": _SAP_DECFLOAT,
+    "DF16_RAW": _SAP_DECFLOAT, "DF34_RAW": _SAP_DECFLOAT,
+    "DATN": simple(DATE),
+    "TIMN": simple(TIME),
+    "UTCL": simple(TIMESTAMP),
+    "RAW": binary(),
+    "LRAW": binary(),
+    "RAWSTRING": binary(),
+    "GEOM_EWKB": binary(),
+}
+SAP_ABAP_ALIASES = {"C": "CHAR", "N": "NUMC", "D": "DATS", "T": "TIMS", "P": "DEC", "I": "INT4",
+                    "F": "FLTP", "X": "RAW"}
+
+
+def _veeva_number(ctx):
+    if ctx.p is None:
+        return Canonical(DOUBLE, warnings=["Number 자릿수 정보 없음 → DOUBLE, 필드 설정 확인 필요"])
+    return decimal()(ctx)
+
+
+VEEVA_RULES = {
+    "STRING": string(),
+    "TEXT": string(),
+    "LONGTEXT": string(),
+    "RICHTEXT": string(),
+    "PICKLIST": string(note="Picklist 는 값 이름 문자열, 다중 선택이면 콤마 구분"),
+    "OBJECT": string(note="Object 참조 → 참조 레코드 ID 문자열"),
+    "PARENT_REFERENCE": string(),
+    "LOOKUP": string(),
+    "ID": string(),
+    "ID_STRING": string(),
+    "COMPONENT": string(),
+    "LINK": string(),
+    "FORMULA": string(note="Formula 결과 타입 확인 필요, 임시로 문자열"),
+    "NUMBER": _veeva_number,
+    "CURRENCY": decimal(default_p=38, default_s=6),
+    "PERCENT": decimal(default_p=38, default_s=6),
+    "BOOLEAN": simple(BOOLEAN),
+    "YESNO": simple(BOOLEAN),
+    "DATE": simple(DATE),
+    "DATETIME": simple(TIMESTAMP_TZ, note="Vault DateTime 은 UTC 기준"),
+}
+VEEVA_ALIASES = {"YES/NO": "YESNO", "YES_NO": "YESNO", "LONG TEXT": "LONGTEXT",
+                 "RICH TEXT": "RICHTEXT", "DATE TIME": "DATETIME"}
+
+# 원천 이름 → (설명, 규칙, 별칭, 원천 DDL 실행 가능 여부)
+SOURCES = OrderedDict([
+    ("mssql", ("MS SQL Server 2012~2019", MSSQL_RULES, MSSQL_ALIASES, True)),
+    ("oracle", ("Oracle 10g/11g/12c+", ORACLE_RULES, ORACLE_ALIASES, True)),
+    ("db2", ("IBM Db2 LUW 11.x", DB2_RULES, DB2_ALIASES, True)),
+    ("mysql", ("MySQL 5.7/8.x, MariaDB", MYSQL_RULES, MYSQL_ALIASES, True)),
+    ("sap_abap", ("SAP ABAP Dictionary (CHAR, NUMC, DATS, CURR ...)", SAP_ABAP_RULES, SAP_ABAP_ALIASES, False)),
+    ("veeva", ("Veeva Vault 필드 타입", VEEVA_RULES, VEEVA_ALIASES, False)),
+    ("adf", ("Azure Data Factory interim 타입 (Int32, String ...)", ADF_RULES, ADF_ALIASES, False)),
+])
+
+SOURCE_ALIASES = {
+    "sqlserver": "mssql", "sql_server": "mssql", "ms-sql": "mssql", "ora": "oracle",
+    "ibm_db2": "db2", "db2luw": "db2", "mariadb": "mysql", "sap": "sap_abap", "abap": "sap_abap",
+    "veeva_vault": "veeva", "vault": "veeva",
+}
+
+
+def resolve_source(name: str) -> str:
+    key = (name or "").strip().lower()
+    key = SOURCE_ALIASES.get(key, key)
+    if key not in SOURCES:
+        raise ValueError(f"지원하지 않는 원천 '{name}'. 가능: {', '.join(SOURCES)}")
+    return key
+
+
+def to_canonical(col: Column, source: str) -> Canonical:
+    src = resolve_source(source)
+    _, rules, aliases, _ = SOURCES[src]
+    ctx = make_ctx(col)
+    rule = rules.get(aliases.get(ctx.base, ctx.base))
+    if rule is None:
+        return Canonical(STRING, warnings=[f"[{src}] 매핑 없는 타입 '{col.source_type}' → STRING 으로 임시 처리"])
+    return rule(ctx)
+
+
+# -----------------------------------------------------------------------------------
+# 5. 입력 행 → Table 목록
+# -----------------------------------------------------------------------------------
+# 논리 필드 → 헤더 후보 (공백/대소문자/밑줄/하이픈 무시)
+HEADER_ALIASES = OrderedDict([
+    ("schema", ["스키마", "스키마명", "schema", "schema_name", "owner", "table_schema"]),
+    ("table", ["테이블명", "테이블", "테이블물리명", "table", "table_name", "tablename", "tbl_name"]),
+    ("column", ["컬럼명", "컬럼", "칼럼명", "컬럼물리명", "column", "column_name", "columnname", "col_name"]),
+    ("type", ["데이터타입", "타입", "type", "data_type", "datatype", "column_type"]),
+    ("precision", ["precision", "정밀도", "길이", "자릿수", "length", "data_length", "data_precision",
+                   "numeric_precision", "character_maximum_length", "size"]),
+    ("scale", ["scale", "소수점", "소수자릿수", "data_scale", "numeric_scale"]),
+    ("pk", ["pk여부", "pk", "pk_yn", "primary_key", "is_pk", "기본키"]),
+    ("nullable", ["null여부", "nullable", "null_yn", "is_nullable", "null허용"]),
+    ("comment", ["컬럼설명", "설명", "comment", "description", "컬럼한글명", "논리명"]),
+])
+REQUIRED_FIELDS = ("table", "column", "type")
+
+_TRUE = {"Y", "YES", "TRUE", "1", "O", "PK", "V", "√", "✓", "✔", "●", "T"}
+_FALSE = {"N", "NO", "FALSE", "0", "X", "F"}
+
+
+def _norm(s) -> str:
+    return re.sub(r"[\s_\-]", "", str(s or "")).lower()
+
+
+def _truthy(v) -> Optional[bool]:
+    if is_blank(v):
+        return None
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().upper()
+    if s.endswith(".0"):
+        s = s[:-2]
+    if s in _TRUE:
+        return True
+    if s in _FALSE:
+        return False
+    return None
+
+
+def resolve_headers(headers: Iterable, overrides: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """실제 헤더 목록에서 논리 필드별 헤더 이름을 찾는다. 반환: {논리필드: 실제헤더}"""
+    headers = [h for h in headers]
+    normed = {_norm(h): h for h in headers}
+    overrides = overrides or {}
+    found = {}
+    for field, aliases in HEADER_ALIASES.items():
+        cands = [overrides[field]] if overrides.get(field) else aliases
+        for cand in cands:
+            if _norm(cand) in normed:
+                found[field] = normed[_norm(cand)]
+                break
+    missing = [f for f in REQUIRED_FIELDS if f not in found]
+    if missing:
+        raise ValueError(f"필수 헤더를 못 찾음: {missing}. 실제 헤더: {headers}. 헤더 매핑(JSON)으로 지정하세요.")
+    return found
+
+
+def rows_to_tables(rows: List[dict], header_overrides: Optional[Dict[str, str]] = None,
+                   only_tables: Optional[List[str]] = None, first_row_no: int = 2) -> List[Table]:
+    """행(dict) 목록 → Table 목록. 테이블명 셀이 비면(병합 셀) 윗 행 테이블명을 이어서 쓴다."""
+    if not rows:
+        return []
+    all_headers = []
+    for r in rows:
+        for k in r.keys():
+            if k not in all_headers:
+                all_headers.append(k)
+    hmap = resolve_headers(all_headers, header_overrides)
+
+    def get(row, field):
+        h = hmap.get(field)
+        if h is None:
+            return None
+        v = row.get(h)
+        if is_blank(v):
+            return None
+        return v.strip() if isinstance(v, str) else v
+
+    only = {t.upper() for t in only_tables} if only_tables else None
+    tables = OrderedDict()
+    last_table, last_schema = None, None
+    for i, row in enumerate(rows):
+        row_no = first_row_no + i
+        if all(is_blank(v) for v in row.values()):
+            continue
+        tname, schema = get(row, "table"), get(row, "schema")
+        if tname is None:
+            tname = last_table
+            schema = schema if schema is not None else last_schema
+        cname, ctype = get(row, "column"), get(row, "type")
+        if tname is None or cname is None:
+            continue
+        last_table = str(tname)
+        last_schema = str(schema) if schema is not None else None
+        if only and last_table.upper() not in only:
+            continue
+        if ctype is None:
+            raise ValueError(f"{row_no}행: {tname}.{cname} 데이터타입이 비어 있음")
+        prec_raw = get(row, "precision")
+        is_max = isinstance(prec_raw, str) and prec_raw.strip().upper() == "MAX"
+        col = Column(
+            name=str(cname).strip(),
+            source_type=str(ctype).strip(),
+            precision=None if is_max else to_int(prec_raw),
+            scale=to_int(get(row, "scale")),
+            is_pk=bool(_truthy(get(row, "pk"))),
+            is_max=is_max,
+            nullable=_truthy(get(row, "nullable")),
+            comment=None if get(row, "comment") is None else str(get(row, "comment")),
+            row_no=row_no,
+        )
+        key = (last_schema, last_table)
+        if key not in tables:
+            tables[key] = Table(last_table, last_schema)
+        tables[key].columns.append(col)
+    return list(tables.values())
+
+
+def parse_table_text(text: str) -> List[dict]:
+    """CSV/TSV/마크다운 표 텍스트 → 행(dict) 목록 (Langflow 가 엑셀을 텍스트로 넘겨줄 때 대비)."""
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    if not lines:
+        return []
+    if sum(1 for ln in lines if ln.strip().startswith("|")) >= 2:           # 마크다운 표
+        table_lines = [ln.strip() for ln in lines if ln.strip().startswith("|")]
+        cells = []
+        for ln in table_lines:
+            parts = [p.strip() for p in ln.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", p) for p in parts if p):
+                continue
+            cells.append(parts)
+    else:
+        sample = "\n".join(lines[:20])
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",\t;|")
+            delim = dialect.delimiter
+        except csv.Error:
+            delim = "\t" if "\t" in lines[0] else ","
+        cells = [r for r in csv.reader(io.StringIO("\n".join(lines)), delimiter=delim)]
+    header = [h.strip() for h in cells[0]]
+    rows = []
+    for r in cells[1:]:
+        r = list(r) + [""] * (len(header) - len(r))
+        rows.append({header[i]: r[i] for i in range(len(header))})
+    return rows
+
+
+# -----------------------------------------------------------------------------------
+# 6. 이름/따옴표
+# -----------------------------------------------------------------------------------
+_SIMPLE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def quote_ident(name: str, open_q: str = '"', close_q: Optional[str] = None, reserved: Iterable[str] = ()) -> str:
+    close_q = close_q or open_q
+    if _SIMPLE_IDENT.match(name) and name.upper() not in reserved:
+        return name
+    return f"{open_q}{name.replace(close_q, close_q * 2)}{close_q}"
+
+
+def sql_str(value) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def has_special(name: str) -> bool:
+    return not _SIMPLE_IDENT.match(name)
+
+
+def sanitize_name(name: str) -> str:
+    """영문/숫자/_ 외 문자는 _ 로 (예: SAP '/BIC/AZTEST' → '_BIC_AZTEST')."""
+    s = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    return "_" + s if s and s[0].isdigit() else s
+
+
+# -----------------------------------------------------------------------------------
+# 7. 1단계: 원천 기준 DDL
+# -----------------------------------------------------------------------------------
+_NO_PARAMS = {
+    "TEXT", "NTEXT", "IMAGE", "XML", "SYSNAME", "UNIQUEIDENTIFIER", "ROWVERSION", "SQL_VARIANT",
+    "HIERARCHYID", "GEOGRAPHY", "GEOMETRY", "MONEY", "SMALLMONEY", "INT", "INTEGER", "BIGINT",
+    "SMALLINT", "TINYINT", "BIT", "REAL", "DATE", "DATETIME", "SMALLDATETIME",
+    "CLOB", "NCLOB", "BLOB", "DBCLOB", "LONG", "LONG RAW", "LONG VARCHAR", "LONG VARGRAPHIC",
+    "BFILE", "ROWID", "XMLTYPE", "BINARY_FLOAT", "BINARY_DOUBLE",
+    "TINYTEXT", "MEDIUMTEXT", "LONGTEXT", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "JSON",
+    "BOOLEAN", "BOOL", "DOUBLE", "YEAR",
+    "INT1", "INT2", "INT4", "INT8", "FLTP", "STRING", "RAWSTRING", "DATN", "TIMN", "UTCL",
+    "DATS", "TIMS", "CLNT", "LANG", "CUKY", "ACCP",
+}
+_TEMPORAL = {"TIME", "TIMESTAMP", "DATETIME2", "DATETIMEOFFSET",
+             "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE"}
+_SOURCE_QUOTES = {"mssql": ("[", "]"), "mysql": ("`", "`")}
+_SOURCE_RESERVED = {
+    "ADD", "ALL", "ALTER", "AND", "AS", "ASC", "BETWEEN", "BY", "CASE", "CHECK", "COLUMN", "COMMENT",
+    "CREATE", "CURRENT", "DATE", "DEFAULT", "DELETE", "DESC", "DISTINCT", "DROP", "ELSE", "END",
+    "EXISTS", "FILE", "FOR", "FROM", "FUNCTION", "GROUP", "HAVING", "IN", "INDEX", "INSERT", "INTO",
+    "IS", "KEY", "LEVEL", "LIKE", "MODE", "NOT", "NULL", "NUMBER", "OF", "ON", "OPTION", "OR", "ORDER",
+    "PRIMARY", "RANGE", "ROW", "ROWS", "SELECT", "SESSION", "SET", "SIZE", "TABLE", "THEN", "TO",
+    "TRIGGER", "UNION", "UNIQUE", "UPDATE", "USER", "VALUES", "VIEW", "WHEN", "WHERE", "WITH",
+}
+
+
+def render_source_type(col: Column, canon: Canonical, source: str) -> str:
+    pt = parse_type(col.source_type)
+    if pt.args or pt.is_max:
+        return col.source_type.strip()             # 괄호까지 적혀 있으면 그대로
+    base = pt.base
+    if base in _TEMPORAL:
+        if source == "mssql" and base == "TIMESTAMP":  # SQL Server timestamp = rowversion
+            return base
+        p, s = col.precision, col.scale
+        fd = s if (p is not None and p > 9) else p
+        if fd is None or base.startswith("TIMESTAMP WITH"):
+            return base
+        return f"{base}({fd})"
+    if base in _NO_PARAMS:
+        return base
+    if canon.kind in (STRING, BINARY):
+        if col.is_max or (col.precision is not None and col.precision < 0):
+            return f"{base}(MAX)" if source == "mssql" else base
+        return f"{base}({col.precision})" if col.precision is not None else base
+    if canon.kind == DECIMAL and col.precision is not None:
+        if col.scale is not None:
+            return f"{base}({col.precision},{col.scale})"
+        return f"{base}({col.precision})"
+    return base
+
+
+def render_source_table(table: Table, canons: List[Canonical], source: str) -> str:
+    source = resolve_source(source)
+    oq, cq = _SOURCE_QUOTES.get(source, ('"', '"'))
+
+    def q(n):
+        return quote_ident(n, oq, cq, reserved=_SOURCE_RESERVED)
+
+    full = q(table.name) if not table.schema else f"{q(table.schema)}.{q(table.name)}"
+    lines = []
+    for col, canon in zip(table.columns, canons):
+        null = " NOT NULL" if (col.is_pk or col.nullable is False) else ""
+        lines.append(f"    {q(col.name)} {render_source_type(col, canon, source)}{null}")
+    if table.pk_columns:
+        cols = ", ".join(q(c.name) for c in table.pk_columns)
+        lines.append(f"    CONSTRAINT {q('PK_' + table.name)} PRIMARY KEY ({cols})")
+    header = ""
+    if not SOURCES[source][3]:
+        header = f"-- [참고용] {source} 는 SQL DDL 이 없는 원천이라 실행용이 아닌 구조 확인용\n"
+    return f"{header}CREATE TABLE {full} (\n" + ",\n".join(lines) + "\n);\n"
+
+
+# -----------------------------------------------------------------------------------
+# 8. 2단계: Iceberg DDL (Presto / Spark)
+# -----------------------------------------------------------------------------------
+PRESTO_RESERVED = {
+    "ALTER", "AND", "AS", "BETWEEN", "BY", "CASE", "CAST", "CONSTRAINT", "CREATE", "CROSS", "CUBE",
+    "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP", "CURRENT_USER", "DEALLOCATE", "DELETE",
+    "DESCRIBE", "DISTINCT", "DROP", "ELSE", "END", "ESCAPE", "EXCEPT", "EXECUTE", "EXISTS", "EXTRACT",
+    "FALSE", "FOR", "FROM", "FULL", "GROUP", "GROUPING", "HAVING", "IN", "INNER", "INSERT", "INTERSECT",
+    "INTO", "IS", "JOIN", "LEFT", "LIKE", "LOCALTIME", "LOCALTIMESTAMP", "NATURAL", "NORMALIZE", "NOT",
+    "NULL", "ON", "OR", "ORDER", "OUTER", "PREPARE", "RECURSIVE", "RIGHT", "ROLLUP", "SELECT", "TABLE",
+    "THEN", "TRUE", "UESCAPE", "UNION", "UNNEST", "USING", "VALUES", "WHEN", "WHERE", "WITH",
+}
+SPARK_RESERVED = {
+    "ALL", "AND", "ANY", "AS", "AUTHORIZATION", "BOTH", "CASE", "CAST", "CHECK", "COLLATE", "COLUMN",
+    "CONSTRAINT", "CREATE", "CROSS", "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP", "CURRENT_USER",
+    "DISTINCT", "ELSE", "END", "EXCEPT", "FALSE", "FETCH", "FOR", "FOREIGN", "FROM", "FULL", "GRANT",
+    "GROUP", "HAVING", "IN", "INNER", "INTERSECT", "INTO", "IS", "JOIN", "LEADING", "LEFT", "NATURAL",
+    "NOT", "NULL", "ON", "ONLY", "OR", "ORDER", "OUTER", "OVERLAPS", "PRIMARY", "REFERENCES", "RIGHT",
+    "SELECT", "SESSION_USER", "SOME", "TABLE", "THEN", "TO", "TRAILING", "UNION", "UNIQUE", "UNKNOWN",
+    "USER", "USING", "WHEN", "WHERE", "WITH",
+}
+
+
+class Options:
+    def __init__(self, catalog=None, schema=None, table_prefix="", lowercase=True, sanitize=False,
+                 if_not_exists=True, file_format="PARQUET", table_properties=None,
+                 comment_source_type=False, time_as="time", tz_as="timestamp with time zone"):
+        self.catalog = catalog or None
+        self.schema = schema or None
+        self.table_prefix = table_prefix or ""
+        self.lowercase = lowercase
+        self.sanitize = sanitize
+        self.if_not_exists = if_not_exists
+        self.file_format = file_format or "PARQUET"
+        self.table_properties = dict(table_properties or {})
+        self.comment_source_type = comment_source_type
+        self.time_as = time_as or "time"                          # time | varchar
+        self.tz_as = tz_as or "timestamp with time zone"          # timestamp with time zone | timestamp
+
+
+def target_name(name: str, opt: Options) -> str:
+    if opt.sanitize:
+        name = sanitize_name(name)
+    return name.lower() if opt.lowercase else name
+
+
+def presto_type(canon: Canonical, opt: Options) -> Tuple[str, List[str]]:
+    k = canon.kind
+    if k == BOOLEAN:
+        return "boolean", []
+    if k in (TINYINT, SMALLINT, INT):                 # Iceberg 에 tinyint/smallint 없음
+        return "integer", []
+    if k == BIGINT:
+        return "bigint", []
+    if k == DECIMAL:
+        return f"decimal({canon.precision},{canon.scale})", []
+    if k == REAL:
+        return "real", []
+    if k == DOUBLE:
+        return "double", []
+    if k in (STRING, UUID):                           # Iceberg 문자열은 길이 제약 없음
+        return "varchar", []
+    if k == BINARY:
+        return "varbinary", []
+    if k == DATE:
+        return "date", []
+    if k == TIME:
+        w = ["Presto Iceberg time 지원 여부 확인 필요(미지원이면 TIME 처리=varchar)"] if opt.time_as == "time" else []
+        return opt.time_as, w
+    if k == TIMESTAMP:
+        return "timestamp", []
+    if k == TIMESTAMP_TZ:
+        if opt.tz_as == "timestamp":
+            return "timestamp", ["타임존 정보 제거 → 추출 시 UTC 로 변환해서 적재해야 함"]
+        return opt.tz_as, ["Presto Iceberg timestamp with time zone 지원 여부 확인 필요(미지원이면 timestamp)"]
+    return "varchar", [f"알 수 없는 중간 타입 {k} → varchar"]
+
+
+def spark_type(canon: Canonical, opt: Options) -> Tuple[str, List[str]]:
+    k = canon.kind
+    simple_map = {BOOLEAN: "boolean", TINYINT: "int", SMALLINT: "int", INT: "int", BIGINT: "bigint",
+                  REAL: "float", DOUBLE: "double", STRING: "string", UUID: "string", BINARY: "binary",
+                  DATE: "date", TIMESTAMP: "timestamp_ntz", TIMESTAMP_TZ: "timestamp"}
+    if k == DECIMAL:
+        return f"decimal({canon.precision},{canon.scale})", []
+    if k == TIME:
+        return "string", ["Spark 에는 time 타입이 없어 string 으로 적재"]
+    if k in simple_map:
+        return simple_map[k], []
+    return "string", [f"알 수 없는 중간 타입 {k} → string"]
+
+
+def _presto_prop(v) -> str:
+    s = str(v).strip()
+    if s.upper().startswith("ARRAY[") or s.lstrip("-").isdigit() or s.lower() in ("true", "false"):
+        return s
+    return sql_str(s)
+
+
+def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
+                         target: str = "presto") -> Tuple[str, List[Tuple[str, List[str]]]]:
+    if target == "spark":
+        oq, reserved, type_fn = "`", SPARK_RESERVED, spark_type
+    else:
+        oq, reserved, type_fn = '"', PRESTO_RESERVED, presto_type
+
+    def q(n):
+        return quote_ident(n, oq, reserved=reserved)
+
+    parts = [p for p in (opt.catalog, opt.schema) if p]
+    full = ".".join([q(p) for p in parts] + [q(target_name(opt.table_prefix + table.name, opt))])
+    col_lines, per_col = [], []
+    for col, canon in zip(table.columns, canons):
+        t, w = type_fn(canon, opt)
+        line = f"    {q(target_name(col.name, opt))} {t}"
+        if opt.comment_source_type:
+            line += f" COMMENT {sql_str('src: ' + col.source_type)}"
+        col_lines.append(line)
+        per_col.append((t, w))
+    ine = "IF NOT EXISTS " if opt.if_not_exists else ""
+    pk_names = [target_name(c.name, opt) for c in table.pk_columns]
+
+    if target == "spark":
+        props = OrderedDict([("format-version", "2"), ("write.format.default", opt.file_format.lower())])
+        props.update(opt.table_properties)
+        tbl = ", ".join(f"{sql_str(k)}={sql_str(v)}" for k, v in props.items())
+        sql = (f"CREATE TABLE {ine}{full} (\n" + ",\n".join(col_lines) + "\n)\nUSING iceberg\n"
+               f"TBLPROPERTIES ({tbl});\n")
+        if pk_names:
+            sql += ("-- 원천 PK 를 Iceberg identifier field 로 지정하려면(컬럼이 NOT NULL 이어야 함):\n"
+                    f"-- ALTER TABLE {full} SET IDENTIFIER FIELDS {', '.join(q(n) for n in pk_names)};\n")
+        return sql, per_col
+
+    props = OrderedDict([("format", opt.file_format)])
+    props.update(opt.table_properties)
+    with_lines = ",\n".join(f"    {k} = {_presto_prop(v)}" for k, v in props.items())
+    sql = f"CREATE TABLE {ine}{full} (\n" + ",\n".join(col_lines) + "\n)\nWITH (\n" + with_lines + "\n);\n"
+    if pk_names:
+        sql = f"-- 원천 PK: {', '.join(pk_names)} (Iceberg/Presto 는 PK 제약 미지원, 참고용)\n" + sql
+    return sql, per_col
+
+
+# -----------------------------------------------------------------------------------
+# 9. 전체 변환
+# -----------------------------------------------------------------------------------
+REPORT_COLUMNS = ["테이블명", "컬럼명", "원본행", "원천타입", "precision", "scale", "PK",
+                  "중간타입", "타겟테이블", "타겟컬럼", "타겟타입", "확인사항"]
+
+
+class Result:
+    def __init__(self):
+        self.tables = []
+        self.source_ddl = []        # 테이블별 원천 DDL
+        self.iceberg_ddl = []       # 테이블별 Iceberg DDL
+        self.report = []            # dict 목록 (REPORT_COLUMNS)
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for r in self.report if r["확인사항"])
+
+    def source_sql(self) -> str:
+        return "\n".join(self.source_ddl)
+
+    def iceberg_sql(self) -> str:
+        return "\n".join(self.iceberg_ddl)
+
+    def report_csv(self) -> str:
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=REPORT_COLUMNS)
+        w.writeheader()
+        w.writerows(self.report)
+        return buf.getvalue()
+
+    def summary(self) -> str:
+        ncols = sum(len(t.columns) for t in self.tables)
+        return f"테이블 {len(self.tables)}개 / 컬럼 {ncols}개 변환, 확인 필요 컬럼 {self.warning_count}개"
+
+
+def convert_tables(tables: List[Table], source: str, opt: Optional[Options] = None,
+                   target: str = "presto") -> Result:
+    source = resolve_source(source)
+    opt = opt or Options()
+    res = Result()
+    res.tables = tables
+    for table in tables:
+        canons = [to_canonical(c, source) for c in table.columns]
+        res.source_ddl.append(render_source_table(table, canons, source))
+        sql, per_col = render_iceberg_table(table, canons, opt, target)
+        res.iceberg_ddl.append(sql)
+        tgt_table = target_name(opt.table_prefix + table.name, opt)
+        seen = {}
+        for col, canon, (ttype, twarns) in zip(table.columns, canons, per_col):
+            warns = list(canon.warnings) + list(twarns)
+            tcol = target_name(col.name, opt)
+            if has_special(col.name) and not opt.sanitize:
+                warns.append("컬럼명에 특수문자/한글 포함 → 따옴표로 감쌈 (이름 정리 옵션으로 _ 치환 가능)")
+            if tcol in seen:
+                warns.append(f"변환 후 컬럼명 중복: '{tcol}' (원천 '{seen[tcol]}' 와 충돌)")
+            seen[tcol] = col.name
+            res.report.append(OrderedDict([
+                ("테이블명", table.name), ("컬럼명", col.name), ("원본행", col.row_no or ""),
+                ("원천타입", col.source_type),
+                ("precision", "" if col.precision is None else col.precision),
+                ("scale", "" if col.scale is None else col.scale),
+                ("PK", "Y" if col.is_pk else ""), ("중간타입", canon.describe()),
+                ("타겟테이블", tgt_table), ("타겟컬럼", tcol), ("타겟타입", ttype),
+                ("확인사항", " | ".join(warns)),
+            ]))
+    return res
+
+
+def convert_rows(rows: List[dict], source: str, opt: Optional[Options] = None, target: str = "presto",
+                 header_overrides: Optional[Dict[str, str]] = None,
+                 only_tables: Optional[List[str]] = None) -> Result:
+    return convert_tables(rows_to_tables(rows, header_overrides, only_tables), source, opt, target)
+
+
+def parse_properties(text: str) -> Dict[str, str]:
+    """'key=value' 를 줄바꿈 또는 ; 로 구분해서 받는다. 예) location=s3a://bkt/lz ; format_version=2"""
+    props = OrderedDict()
+    for part in re.split(r"[\n;]", text or ""):
+        part = part.strip()
+        if not part or part.startswith("#"):
+            continue
+        if "=" not in part:
+            raise ValueError(f"테이블 속성 형식 오류(key=value): {part}")
+        k, v = part.split("=", 1)
+        props[k.strip()] = v.strip()
+    return props
