@@ -12,23 +12,117 @@ Langflow 커스텀 컴포넌트 **원천 → Iceberg DDL**.
 
 > ⚠️ 고객사 엑셀, 산출 DDL, 리포트는 이 저장소에 커밋하지 마세요. `.gitignore` 에 `*.xlsx`, `*.csv`, `out/` 이 막혀 있습니다.
 
-## Langflow 에 넣는 방법
+## 사용 방법
 
-1. 이 저장소를 ZIP 으로 받아서 `langflow_component/SourceToIcebergDDL.py` 를 엽니다.
-2. Langflow 에서 **Custom Component** 를 추가하고, Code 창에 파일 내용을 **통째로** 붙여 넣고 저장합니다.
-3. 플로우 구성:
+### 1단계. 코드 받기
+
+1. GitHub 저장소 화면에서 **Code → Download ZIP** 으로 받아 압축을 풉니다.
+2. `langflow_component/SourceToIcebergDDL.py` 를 메모장/VS Code 로 엽니다.
+   - 이 파일 하나만 있으면 됩니다. 별도 `pip install` 은 필요 없습니다 (표준 라이브러리만 사용).
+
+### 2단계. Langflow 에 컴포넌트 등록
+
+1. Langflow 에서 플로우를 열고, 왼쪽 컴포넌트 패널에서 **Custom Component**(또는 `+ New Custom Component`)를 캔버스에 추가합니다.
+2. 추가된 노드의 **Code** 버튼(`</>`)을 눌러 코드 편집 창을 엽니다.
+3. 기존 내용을 **전부 지우고** `SourceToIcebergDDL.py` 내용을 **통째로** 붙여 넣은 뒤 **Check & Save** 합니다.
+4. 노드 이름이 **원천 → Iceberg DDL** 로 바뀌고 입력/출력 포트가 보이면 등록 완료입니다.
+
+> 메뉴/버튼 위치는 Langflow 버전에 따라 조금 다를 수 있습니다.
+> 저장 시 import 에러가 나면 에러 메시지와 Langflow 버전을 확인하세요 (아래 문제 해결 참고).
+
+### 3단계. 플로우 연결
 
 ```
-[File / 엑셀 파싱 컴포넌트] ──(DataFrame 권장)──▶ [원천 → Iceberg DDL]
-                                                   ├─ 원천 DDL      (Message)
-                                                   ├─ Iceberg DDL   (Message)
-                                                   └─ 매핑 리포트    (DataFrame)
+[엑셀 파싱 노드] ──▶ 원천 메타데이터 ┐
+                                     │ [원천 → Iceberg DDL]
+                                     ├─▶ 원천 DDL      (Message)  ──▶ Chat Output / 파일 저장 등
+                                     ├─▶ Iceberg DDL   (Message)  ──▶ Chat Output / 파일 저장 등
+                                     └─▶ 매핑 리포트    (DataFrame) ──▶ 표 확인 / CSV 저장 등
 ```
 
-- 입력은 **DataFrame / Data / Message** 모두 받습니다. 엑셀 파싱 결과가 표 형태(DataFrame)면 가장 정확하고, 텍스트(CSV·TSV·마크다운 표)로 넘어와도 파싱합니다.
-- 외부 패키지가 필요 없습니다 (표준 라이브러리만 사용).
+- 엑셀 파싱 노드의 출력은 **DataFrame(표)** 이 가장 정확합니다. **Data**(행 단위) 나 **Message**(CSV·TSV·마크다운 표 텍스트) 로 연결해도 됩니다.
+- 시트가 여러 개면 원천별로 컴포넌트를 하나씩 두는 것을 권장합니다 (원천 종류가 시트마다 다를 수 있으므로).
 
-### 컴포넌트 입력
+### 4단계. 옵션 설정
+
+필수는 **원천 종류** 하나이고, 나머지는 필요할 때만 채웁니다.
+
+| 상황 | 설정 |
+|---|---|
+| MS SQL 원천 메타를 변환 | 원천 종류 = `mssql` |
+| `iceberg_data.landing.테이블` 형태로 만들기 | 카탈로그 = `iceberg_data`, 스키마 = `landing` |
+| 테이블명에 접두어 붙이기 | (고급) 테이블명 접두어 = `lz_mssql_` |
+| 저장 위치 지정 | (고급) 추가 테이블 속성 = `location=s3a://버킷/landing` |
+| Presto 가 time / timestamp with time zone 미지원 | (고급) TIME 처리 = `varchar`, 타임존 timestamp 처리 = `timestamp` |
+| 엑셀 헤더가 `TBL_NM / COL_NM / DATA_TYPE` 처럼 다름 | (고급) 헤더 매핑(JSON) = `{"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE"}` |
+| 일부 테이블만 | (고급) 대상 테이블 = `TB_ORDER, TB_CODE` |
+
+### 5단계. 실행하고 결과 확인
+
+플로우를 실행하면 노드 상태에 `테이블 N개 / 컬럼 N개 변환, 확인 필요 컬럼 N개` 가 표시됩니다.
+**매핑 리포트의 `확인사항` 열이 비어 있지 않은 컬럼은 반드시 검토**하세요 (정밀도 손실, 미지원 타입 등).
+
+예) 엑셀이 아래와 같고 원천 종류 `mssql`, 카탈로그 `iceberg_data`, 스키마 `landing` 이면
+
+| 테이블명 | 컬럼명 | 데이터타입 | scale | precision | pk여부 |
+|---|---|---|---|---|---|
+| TB_ORDER | ORDER_ID | bigint | | | Y |
+| | ORDER_NO | varchar | | 20 | Y |
+| | AMT | decimal | 2 | 18 | |
+| | ORDER_DT | datetime2 | | 7 | |
+
+**원천 DDL**
+
+```sql
+CREATE TABLE TB_ORDER (
+    ORDER_ID BIGINT NOT NULL,
+    ORDER_NO VARCHAR(20) NOT NULL,
+    AMT DECIMAL(18,2),
+    ORDER_DT DATETIME2(7),
+    CONSTRAINT PK_TB_ORDER PRIMARY KEY (ORDER_ID, ORDER_NO)
+);
+```
+
+**Iceberg DDL (Presto)**
+
+```sql
+-- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
+CREATE TABLE IF NOT EXISTS iceberg_data.landing.tb_order (
+    order_id bigint,
+    order_no varchar,
+    amt decimal(18,2),
+    order_dt timestamp
+)
+WITH (
+    format = 'PARQUET'
+);
+```
+
+**매핑 리포트 (일부)**
+
+| 컬럼명 | 원천타입 | 중간타입 | 타겟타입 | 확인사항 |
+|---|---|---|---|---|
+| ORDER_NO | varchar | STRING(20) | varchar | |
+| AMT | decimal | DECIMAL(18,2) | decimal(18,2) | |
+| ORDER_DT | datetime2 | TIMESTAMP | timestamp | 소수초 7자리 → Iceberg 는 마이크로초(6자리)까지 보존, 나머지 절삭 |
+
+### 코드가 업데이트되면
+
+1. GitHub 에서 ZIP 을 다시 받습니다.
+2. 컴포넌트의 Code 창에 새 `SourceToIcebergDDL.py` 내용을 다시 통째로 붙여 넣고 저장합니다.
+   (입력값은 대부분 유지되지만, 옵션이 추가/변경된 경우 다시 확인하세요)
+
+### 문제 해결
+
+| 증상 | 조치 |
+|---|---|
+| 저장 시 `No module named 'langflow.xxx'` | Langflow 버전에 따라 import 경로가 다릅니다. 에러 메시지와 버전을 알려주면 맞춰서 수정 |
+| `필수 헤더를 못 찾음` | 엑셀 헤더 이름 확인 → 헤더 매핑(JSON) 으로 지정 |
+| `메타데이터 행이 없습니다` | 엑셀 파싱 노드 출력이 비었는지, 연결한 출력 포트가 맞는지 확인 |
+| 타입이 STRING 으로 나오고 `매핑 없는 타입` 경고 | 해당 원천의 매핑 규칙 추가 필요 (`ddlconv/core.py` 의 `*_RULES`) |
+| 테이블이 하나로 합쳐지거나 쪼개짐 | 테이블명 열 확인 (빈 칸은 윗 행 테이블로 간주) |
+
+### 컴포넌트 입력 전체
 
 | 입력 | 설명 |
 |---|---|
