@@ -48,6 +48,7 @@ def main(argv=None):
     p.add_argument("--schema")
     p.add_argument("--table-prefix", default="")
     p.add_argument("--tables", help="일부 테이블만: 콤마 구분")
+    p.add_argument("--fill-down", action="store_true", help="Table 이 빈 행은 윗 행 Table 이어쓰기 (병합 셀)")
     p.add_argument("--keep-case", action="store_true")
     p.add_argument("--sanitize", action="store_true")
     p.add_argument("--format", dest="file_format", default="PARQUET")
@@ -73,7 +74,7 @@ def main(argv=None):
                   comment_source_type=a.comment_source_type, time_as=a.time_as, tz_as=a.tz_as)
     only = [t.strip() for t in a.tables.split(",")] if a.tables else None
     res = convert_rows(read_rows(a.input, a.sheet, a.header_row), resolve_source(a.source), opt, a.target,
-                       only_tables=only)
+                       only_tables=only, fill_down_table=a.fill_down)
 
     os.makedirs(a.out, exist_ok=True)
     files = {"source_ddl.sql": res.source_sql(), "iceberg_ddl.sql": res.iceberg_sql()}

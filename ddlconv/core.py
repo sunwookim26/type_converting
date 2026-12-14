@@ -57,10 +57,11 @@ class Canonical:
 
 class Column:
     def __init__(self, name, source_type, precision=None, scale=None, is_pk=False, is_max=False,
-                 nullable=None, comment=None, row_no=None):
+                 nullable=None, comment=None, row_no=None, length=None):
         self.name = name
         self.source_type = source_type   # 메타에 적힌 타입 원문
-        self.precision = precision       # 문자형이면 길이로 해석
+        self.length = length             # Max Length (문자/바이너리 길이, -1 = MAX)
+        self.precision = precision       # 숫자 전체 자릿수 (Max Length 가 비었으면 문자형 길이로도 사용)
         self.scale = scale
         self.is_pk = is_pk
         self.is_max = is_max             # varchar(max) 등
@@ -146,12 +147,13 @@ def parse_type(raw: str) -> ParsedType:
 # 3. 매핑 규칙 생성기
 # -----------------------------------------------------------------------------------
 class Ctx:
-    def __init__(self, base, raw, p, s, is_max):
+    def __init__(self, base, raw, p, s, is_max, length=None):
         self.base = base
         self.raw = raw
-        self.p = p              # precision 또는 길이
+        self.p = p              # precision
         self.s = s              # scale
         self.is_max = is_max
+        self.length = length    # 문자/바이너리 길이 (Max Length, 없으면 precision)
 
 
 Rule = Callable[[Ctx], Canonical]
@@ -159,19 +161,27 @@ Rule = Callable[[Ctx], Canonical]
 
 def make_ctx(col: Column) -> Ctx:
     pt = parse_type(col.source_type)
-    if pt.args:                                   # 타입 문자열에 괄호가 있으면 그걸 우선
+    if pt.args or pt.is_max:                      # 타입 문자열에 괄호가 있으면 그걸 우선
         p, s = pt.arg(0), pt.arg(1)
+        length = p
     else:
         p, s = col.precision, col.scale
-    is_max = pt.is_max or col.is_max or (p is not None and p < 0)
+        length = col.length
+        if length is None and p is not None and p > 0:   # Max Length 가 비었으면 precision 을 길이로
+            length = p
+    is_max = pt.is_max or col.is_max or (length is not None and length < 0) or (p is not None and p < 0)
     if is_max:
-        p = None
-    return Ctx(pt.base, pt.raw, p, s, is_max)
+        length = None
+        if p is not None and p < 0:
+            p = None
+    if length == 0:
+        length = None
+    return Ctx(pt.base, pt.raw, p, s, is_max, length)
 
 
 def frac_digits(ctx: Ctx) -> Optional[int]:
     """날짜/시간 소수초 자릿수. precision 이 9 초과면(SQL Server sys.columns 의 datetime2 = 27,7) scale 사용."""
-    if ctx.p is not None and ctx.p > 9:
+    if ctx.p is None or ctx.p > 9:               # Oracle ALL_TAB_COLUMNS: TIMESTAMP(6) → scale=6
         return ctx.s
     return ctx.p
 
@@ -184,19 +194,19 @@ def simple(kind: str, note: Optional[str] = None) -> Rule:
 
 def string(fixed: bool = False, note: Optional[str] = None) -> Rule:
     def _r(ctx):
-        return Canonical(STRING, length=ctx.p, fixed=fixed, warnings=[note] if note else None)
+        return Canonical(STRING, length=ctx.length, fixed=fixed, warnings=[note] if note else None)
     return _r
 
 
 def fixed_len(n: int, note: Optional[str] = None) -> Rule:
     def _r(ctx):
-        return Canonical(STRING, length=ctx.p or n, fixed=True, warnings=[note] if note else None)
+        return Canonical(STRING, length=ctx.length or n, fixed=True, warnings=[note] if note else None)
     return _r
 
 
 def binary(note: Optional[str] = None) -> Rule:
     def _r(ctx):
-        return Canonical(BINARY, length=ctx.p, warnings=[note] if note else None)
+        return Canonical(BINARY, length=ctx.length, warnings=[note] if note else None)
     return _r
 
 
@@ -567,14 +577,16 @@ def to_canonical(col: Column, source: str) -> Canonical:
 # -----------------------------------------------------------------------------------
 # 논리 필드 → 헤더 후보 (공백/대소문자/밑줄/하이픈 무시)
 HEADER_ALIASES = OrderedDict([
-    ("schema", ["스키마", "스키마명", "schema", "schema_name", "owner", "table_schema"]),
-    ("table", ["테이블명", "테이블", "테이블물리명", "table", "table_name", "tablename", "tbl_name"]),
-    ("column", ["컬럼명", "컬럼", "칼럼명", "컬럼물리명", "column", "column_name", "columnname", "col_name"]),
-    ("type", ["데이터타입", "타입", "type", "data_type", "datatype", "column_type"]),
-    ("precision", ["precision", "정밀도", "길이", "자릿수", "length", "data_length", "data_precision",
-                   "numeric_precision", "character_maximum_length", "size"]),
-    ("scale", ["scale", "소수점", "소수자릿수", "data_scale", "numeric_scale"]),
-    ("pk", ["pk여부", "pk", "pk_yn", "primary_key", "is_pk", "기본키"]),
+    # 기본 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N)
+    ("schema", ["Schema", "스키마", "스키마명", "schema_name", "owner", "table_schema"]),
+    ("table", ["Table", "테이블명", "테이블", "table_name", "tablename", "tbl_name"]),
+    ("column", ["Column", "컬럼명", "컬럼", "칼럼명", "column_name", "columnname", "col_name"]),
+    ("type", ["Data Type", "데이터타입", "타입", "type", "data_type", "column_type"]),
+    ("length", ["Max Length", "max_length", "길이", "length", "data_length", "char_length",
+                "character_maximum_length"]),
+    ("precision", ["Precision", "정밀도", "자릿수", "data_precision", "numeric_precision"]),
+    ("scale", ["Scale", "소수점", "소수자릿수", "data_scale", "numeric_scale"]),
+    ("pk", ["PK(Y/N)", "pk여부", "pk", "pk_yn", "primary_key", "is_pk", "기본키"]),
     ("nullable", ["null여부", "nullable", "null_yn", "is_nullable", "null허용"]),
     ("comment", ["컬럼설명", "설명", "comment", "description", "컬럼한글명", "논리명"]),
 ])
@@ -621,11 +633,26 @@ def resolve_headers(headers: Iterable, overrides: Optional[Dict[str, str]] = Non
     return found
 
 
-def rows_to_tables(rows: List[dict], header_overrides: Optional[Dict[str, str]] = None,
-                   only_tables: Optional[List[str]] = None, first_row_no: int = 2) -> List[Table]:
-    """행(dict) 목록 → Table 목록. 테이블명 셀이 비면(병합 셀) 윗 행 테이블명을 이어서 쓴다."""
+class Issue:
+    """DDL 에서 빠진 행/컬럼/테이블 (리포트용)."""
+
+    def __init__(self, row_no, table, column, source_type, reason):
+        self.row_no, self.table, self.column, self.source_type, self.reason = row_no, table, column, source_type, reason
+
+
+def rows_to_tables_ex(rows: List[dict], header_overrides: Optional[Dict[str, str]] = None,
+                      only_tables: Optional[List[str]] = None, first_row_no: int = 2,
+                      fill_down_table: bool = False) -> Tuple[List[Table], List[Issue]]:
+    """행(dict) 목록 → (Table 목록, 제외 내역).
+
+    규칙
+    - Table, Column 이 비어 있는 행은 제외
+    - Data Type 이 비어 있는 컬럼은 DDL 에서 제외
+    - 컬럼이 하나도 남지 않은 테이블은 제외
+    - fill_down_table=True 면 Table 이 빈 행은 윗 행의 Schema/Table 을 이어 쓴다 (병합 셀 엑셀용)
+    """
     if not rows:
-        return []
+        return [], []
     all_headers = []
     for r in rows:
         for k in r.keys():
@@ -644,42 +671,60 @@ def rows_to_tables(rows: List[dict], header_overrides: Optional[Dict[str, str]] 
 
     only = {t.upper() for t in only_tables} if only_tables else None
     tables = OrderedDict()
+    issues = []
     last_table, last_schema = None, None
     for i, row in enumerate(rows):
         row_no = first_row_no + i
         if all(is_blank(v) for v in row.values()):
             continue
         tname, schema = get(row, "table"), get(row, "schema")
-        if tname is None:
-            tname = last_table
-            schema = schema if schema is not None else last_schema
+        if tname is None and fill_down_table:
+            tname, schema = last_table, (schema if schema is not None else last_schema)
         cname, ctype = get(row, "column"), get(row, "type")
         if tname is None or cname is None:
+            issues.append(Issue(row_no, "" if tname is None else str(tname), "" if cname is None else str(cname),
+                                "" if ctype is None else str(ctype),
+                                "Table 없음 → 행 제외" if tname is None else "Column 없음 → 행 제외"))
             continue
-        last_table = str(tname)
-        last_schema = str(schema) if schema is not None else None
-        if only and last_table.upper() not in only:
+        tname = str(tname).strip()
+        schema = None if schema is None else str(schema).strip()
+        last_table, last_schema = tname, schema
+        if only and tname.upper() not in only:
             continue
+        key = (schema, tname)
+        if key not in tables:
+            tables[key] = Table(tname, schema)
         if ctype is None:
-            raise ValueError(f"{row_no}행: {tname}.{cname} 데이터타입이 비어 있음")
+            issues.append(Issue(row_no, tname, str(cname).strip(), "", "Data Type 없음 → DDL 에서 제외"))
+            continue
+        len_raw = get(row, "length")
         prec_raw = get(row, "precision")
-        is_max = isinstance(prec_raw, str) and prec_raw.strip().upper() == "MAX"
-        col = Column(
+        is_max = any(isinstance(v, str) and v.strip().upper() == "MAX" for v in (len_raw, prec_raw))
+        tables[key].columns.append(Column(
             name=str(cname).strip(),
             source_type=str(ctype).strip(),
-            precision=None if is_max else to_int(prec_raw),
+            length=None if is_max else to_int(len_raw),
+            precision=None if (is_max and isinstance(prec_raw, str)) else to_int(prec_raw),
             scale=to_int(get(row, "scale")),
             is_pk=bool(_truthy(get(row, "pk"))),
             is_max=is_max,
             nullable=_truthy(get(row, "nullable")),
             comment=None if get(row, "comment") is None else str(get(row, "comment")),
             row_no=row_no,
-        )
-        key = (last_schema, last_table)
-        if key not in tables:
-            tables[key] = Table(last_table, last_schema)
-        tables[key].columns.append(col)
-    return list(tables.values())
+        ))
+    result = []
+    for t in tables.values():
+        if t.columns:
+            result.append(t)
+        else:
+            issues.append(Issue("", t.name, "", "", "Data Type 이 있는 컬럼이 없음 → 테이블 제외"))
+    return result, issues
+
+
+def rows_to_tables(rows: List[dict], header_overrides: Optional[Dict[str, str]] = None,
+                   only_tables: Optional[List[str]] = None, first_row_no: int = 2,
+                   fill_down_table: bool = False) -> List[Table]:
+    return rows_to_tables_ex(rows, header_overrides, only_tables, first_row_no, fill_down_table)[0]
 
 
 def parse_table_text(text: str) -> List[dict]:
@@ -774,16 +819,16 @@ def render_source_type(col: Column, canon: Canonical, source: str) -> str:
         if source == "mssql" and base == "TIMESTAMP":  # SQL Server timestamp = rowversion
             return base
         p, s = col.precision, col.scale
-        fd = s if (p is not None and p > 9) else p
+        fd = s if (p is None or p > 9) else p
         if fd is None or base.startswith("TIMESTAMP WITH"):
             return base
         return f"{base}({fd})"
     if base in _NO_PARAMS:
         return base
     if canon.kind in (STRING, BINARY):
-        if col.is_max or (col.precision is not None and col.precision < 0):
+        if col.is_max or any(v is not None and v < 0 for v in (col.length, col.precision)):
             return f"{base}(MAX)" if source == "mssql" else base
-        return f"{base}({col.precision})" if col.precision is not None else base
+        return f"{base}({canon.length})" if canon.length else base
     if canon.kind == DECIMAL and col.precision is not None:
         if col.scale is not None:
             return f"{base}({col.precision},{col.scale})"
@@ -957,8 +1002,13 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
 # -----------------------------------------------------------------------------------
 # 9. 전체 변환
 # -----------------------------------------------------------------------------------
-REPORT_COLUMNS = ["테이블명", "컬럼명", "원본행", "원천타입", "precision", "scale", "PK",
+REPORT_COLUMNS = ["테이블명", "컬럼명", "원본행", "원천타입", "Max Length", "Precision", "Scale", "PK",
                   "중간타입", "타겟테이블", "타겟컬럼", "타겟타입", "확인사항"]
+EXCLUDED = "(제외)"
+
+
+def _blank(v):
+    return "" if v is None else v
 
 
 class Result:
@@ -967,10 +1017,11 @@ class Result:
         self.source_ddl = []        # 테이블별 원천 DDL
         self.iceberg_ddl = []       # 테이블별 Iceberg DDL
         self.report = []            # dict 목록 (REPORT_COLUMNS)
+        self.issues = []            # 제외된 행/컬럼/테이블
 
     @property
     def warning_count(self) -> int:
-        return sum(1 for r in self.report if r["확인사항"])
+        return sum(1 for r in self.report if r["확인사항"] and r["타겟타입"] != EXCLUDED)
 
     def source_sql(self) -> str:
         return "\n".join(self.source_ddl)
@@ -987,15 +1038,21 @@ class Result:
 
     def summary(self) -> str:
         ncols = sum(len(t.columns) for t in self.tables)
-        return f"테이블 {len(self.tables)}개 / 컬럼 {ncols}개 변환, 확인 필요 컬럼 {self.warning_count}개"
+        msg = f"테이블 {len(self.tables)}개 / 컬럼 {ncols}개 변환, 확인 필요 컬럼 {self.warning_count}개"
+        n_tbl = sum(1 for i in self.issues if not i.column and "테이블 제외" in i.reason)
+        n_col = len(self.issues) - n_tbl
+        if self.issues:
+            msg += f", 제외: 테이블 {n_tbl}개 / 행·컬럼 {n_col}개 (리포트 '(제외)' 참고)"
+        return msg
 
 
 def convert_tables(tables: List[Table], source: str, opt: Optional[Options] = None,
-                   target: str = "presto") -> Result:
+                   target: str = "presto", issues: Optional[List[Issue]] = None) -> Result:
     source = resolve_source(source)
     opt = opt or Options()
     res = Result()
     res.tables = tables
+    res.issues = list(issues or [])
     for table in tables:
         canons = [to_canonical(c, source) for c in table.columns]
         res.source_ddl.append(render_source_table(table, canons, source))
@@ -1013,20 +1070,26 @@ def convert_tables(tables: List[Table], source: str, opt: Optional[Options] = No
             seen[tcol] = col.name
             res.report.append(OrderedDict([
                 ("테이블명", table.name), ("컬럼명", col.name), ("원본행", col.row_no or ""),
-                ("원천타입", col.source_type),
-                ("precision", "" if col.precision is None else col.precision),
-                ("scale", "" if col.scale is None else col.scale),
+                ("원천타입", col.source_type), ("Max Length", _blank(col.length)),
+                ("Precision", _blank(col.precision)), ("Scale", _blank(col.scale)),
                 ("PK", "Y" if col.is_pk else ""), ("중간타입", canon.describe()),
                 ("타겟테이블", tgt_table), ("타겟컬럼", tcol), ("타겟타입", ttype),
                 ("확인사항", " | ".join(warns)),
             ]))
+    for i in res.issues:
+        res.report.append(OrderedDict([
+            ("테이블명", i.table), ("컬럼명", i.column), ("원본행", i.row_no), ("원천타입", i.source_type),
+            ("Max Length", ""), ("Precision", ""), ("Scale", ""), ("PK", ""), ("중간타입", ""),
+            ("타겟테이블", ""), ("타겟컬럼", ""), ("타겟타입", EXCLUDED), ("확인사항", i.reason),
+        ]))
     return res
 
 
 def convert_rows(rows: List[dict], source: str, opt: Optional[Options] = None, target: str = "presto",
                  header_overrides: Optional[Dict[str, str]] = None,
-                 only_tables: Optional[List[str]] = None) -> Result:
-    return convert_tables(rows_to_tables(rows, header_overrides, only_tables), source, opt, target)
+                 only_tables: Optional[List[str]] = None, fill_down_table: bool = False) -> Result:
+    tables, issues = rows_to_tables_ex(rows, header_overrides, only_tables, fill_down_table=fill_down_table)
+    return convert_tables(tables, source, opt, target, issues)
 
 
 def parse_properties(text: str) -> Dict[str, str]:

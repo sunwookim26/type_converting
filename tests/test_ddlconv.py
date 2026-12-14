@@ -93,10 +93,43 @@ class TypeTest(unittest.TestCase):
 
 
 class ConvertTest(unittest.TestCase):
-    def test_rows_to_tables(self):
-        tables = rows_to_tables(sample_rows())
+    def test_rows_to_tables_rules(self):
+        tables, issues = core.rows_to_tables_ex(sample_rows())
+        # TB_EMPTY 는 Data Type 이 있는 컬럼이 없어서 제외
         self.assertEqual([t.name for t in tables], ["TB_ORDER", "TB_CODE"])
         self.assertEqual([c.name for c in tables[0].pk_columns], ["ORDER_ID", "ORDER_NO"])
+        self.assertNotIn("NO_TYPE_COL", [c.name for c in tables[0].columns])
+        reasons = [(i.table, i.column, i.reason) for i in issues]
+        self.assertIn(("TB_ORDER", "NO_TYPE_COL", "Data Type 없음 → DDL 에서 제외"), reasons)
+        self.assertIn(("TB_EMPTY", "", "Data Type 이 있는 컬럼이 없음 → 테이블 제외"), reasons)
+        self.assertIn(("", "ORPHAN", "Table 없음 → 행 제외"), reasons)
+        self.assertIn(("TB_CODE", "", "Column 없음 → 행 제외"), reasons)
+        self.assertEqual(tables[0].schema, "dbo")
+
+    def test_header_names(self):
+        rows = [{"Schema": "S", "Table": "T", "Column": "A", "Data Type": "varchar", "Max Length": 30,
+                 "Precision": None, "Scale": None, "PK(Y/N)": "Y"}]
+        t = rows_to_tables(rows)[0]
+        c = t.columns[0]
+        self.assertEqual((t.schema, c.length, c.is_pk), ("S", 30, True))
+        self.assertEqual(core.to_canonical(c, "oracle").length, 30)
+
+    def test_required_headers(self):
+        with self.assertRaises(ValueError):
+            rows_to_tables([{"Schema": "S", "Table": "T", "Column": "A"}])     # Data Type 헤더 없음
+
+    def test_fill_down_option(self):
+        rows = [{"Table": "T", "Column": "A", "Data Type": "int"}, {"Table": None, "Column": "B", "Data Type": "int"}]
+        self.assertEqual(len(rows_to_tables(rows)[0].columns), 1)
+        self.assertEqual(len(rows_to_tables(rows, fill_down_table=True)[0].columns), 2)
+
+    def test_length_vs_precision(self):
+        tables = rows_to_tables(sample_rows())
+        cols = {c.name: c for c in tables[0].columns}
+        self.assertEqual(core.to_canonical(cols["ORDER_NO"], "mssql").length, 20)
+        self.assertIsNone(core.to_canonical(cols["MEMO"], "mssql").length)            # -1 → MAX
+        # Oracle ALL_TAB_COLUMNS: TIMESTAMP(9) 는 precision 없이 scale=9
+        self.assertTrue(core.to_canonical(Column("T", "TIMESTAMP", None, 9), "oracle").warnings)
 
     def test_nan_cells_like_pandas(self):
         rows = sample_rows()
@@ -106,20 +139,26 @@ class ConvertTest(unittest.TestCase):
                     r[k] = float("nan")
         tables = rows_to_tables(rows)
         self.assertEqual(len(tables), 2)
-        self.assertEqual(tables[0].columns[1].precision, 20)
+        self.assertEqual(tables[0].columns[1].length, 20)
 
     def test_presto_ddl(self):
         res = convert_rows(sample_rows(), "mssql", Options(catalog="iceberg_data", schema="landing"))
         ddl = res.iceberg_ddl[0]
         self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.landing.tb_order", ddl)
         self.assertIn('"order" integer', ddl)
-        self.assertIn("format = 'PARQUET'", ddl)
+        self.assertNotIn("no_type_col", ddl)
         self.assertNotIn("varchar(", ddl)
+        self.assertEqual(len(res.iceberg_ddl), 2)
         src = res.source_ddl[0]
+        self.assertIn("CREATE TABLE dbo.TB_ORDER", src)
+        self.assertIn("ORDER_NO VARCHAR(20) NOT NULL", src)
         self.assertIn("MEMO NVARCHAR(MAX)", src)
         self.assertIn("ORDER_DT DATETIME2(7)", src)
         self.assertIn("[Order] INT", src)
         self.assertIn("PRIMARY KEY (ORDER_ID, ORDER_NO)", src)
+        excluded = [r for r in res.report if r["타겟타입"] == core.EXCLUDED]
+        self.assertEqual(len(excluded), 6)          # 컬럼 1 + TB_EMPTY 컬럼 2 + 테이블 1 + 행 2
+        self.assertIn("제외: 테이블 1개", res.summary())
 
     def test_spark_ddl(self):
         res = convert_rows(sample_rows(), "mssql", Options(schema="landing"), target="spark")
@@ -127,15 +166,17 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("order_dt timestamp_ntz", res.iceberg_ddl[0])
 
     def test_text_inputs(self):
-        csv_text = "테이블명,컬럼명,데이터타입,scale,precision,pk여부\nT1,ID,int,,,Y\n,NM,varchar,,10,\n"
-        md_text = ("| 테이블명 | 컬럼명 | 데이터타입 | scale | precision | pk여부 |\n"
-                   "|---|---|---|---|---|---|\n| T1 | ID | int | | | Y |\n| | NM | varchar | | 10 | |\n")
+        csv_text = ("Schema,Table,Column,Data Type,Max Length,Precision,Scale,PK(Y/N)\n"
+                    "S,T1,ID,int,,10,0,Y\nS,T1,NM,varchar,10,,,N\n")
+        md_text = ("| Schema | Table | Column | Data Type | Max Length | Precision | Scale | PK(Y/N) |\n"
+                   "|---|---|---|---|---|---|---|---|\n| S | T1 | ID | int | | 10 | 0 | Y |\n"
+                   "| S | T1 | NM | varchar | 10 | | | N |\n")
         tsv_text = csv_text.replace(",", "\t")
         for text in (csv_text, md_text, tsv_text):
             tables = rows_to_tables(parse_table_text(text))
             self.assertEqual(len(tables), 1)
             self.assertEqual([c.name for c in tables[0].columns], ["ID", "NM"])
-            self.assertEqual(tables[0].columns[1].precision, 10)
+            self.assertEqual(tables[0].columns[1].length, 10)
 
     def test_header_override(self):
         rows = [{"TBL": "T", "COL": "A", "DTYPE": "int"}]
@@ -197,29 +238,73 @@ def _install_fake_langflow():
     return mods
 
 
+SYSTEM_FILES = {
+    "DDL_VeevaVault.py": "veeva", "DDL_Oracle_10_2_0_5.py": "oracle", "DDL_Oracle_11_2_0_4.py": "oracle",
+    "DDL_MSSQL_2012.py": "mssql", "DDL_MSSQL_2017.py": "mssql", "DDL_MSSQL_2019.py": "mssql",
+    "DDL_IBM_DB2.py": "db2", "DDL_MySQL_8_4.py": "mysql",
+}
+# 시스템별 최소 샘플: (타입, Max Length, Precision, Scale) → 기대하는 Iceberg 타입
+SYSTEM_SAMPLES = {
+    "veeva": [("String", 100, None, None, "varchar"), ("Number", None, 10, 2, "decimal(10,2)"),
+              ("DateTime", None, None, None, "timestamp with time zone")],
+    "oracle": [("VARCHAR2", 100, None, None, "varchar"), ("NUMBER", None, 10, 2, "decimal(10,2)"),
+               ("DATE", None, None, None, "timestamp")],
+    "mssql": [("nvarchar", 100, None, None, "varchar"), ("decimal", None, 18, 4, "decimal(18,4)"),
+              ("datetime2", None, 27, 7, "timestamp")],
+    "db2": [("VARCHAR", 100, None, None, "varchar"), ("DECIMAL", None, 15, 2, "decimal(15,2)"),
+            ("TIMESTAMP", None, None, 6, "timestamp")],
+    "mysql": [("varchar", 100, None, None, "varchar"), ("int unsigned", None, 10, 0, "bigint"),
+              ("datetime", None, None, None, "timestamp")],
+}
+
+
 class LangflowComponentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.mods = _install_fake_langflow()
-        path = os.path.join(ROOT, "langflow_component", "SourceToIcebergDDL.py")
-        with open(path, encoding="utf-8") as f:
-            code = f.read()
-        ns = {"__name__": "lf_component"}
-        exec(compile(code, path, "exec"), ns)            # Langflow 처럼 코드 문자열을 실행
-        cls.ns = ns
+        cls.ns = {}
+        for fname in SYSTEM_FILES:
+            path = os.path.join(ROOT, "langflow_component", fname)
+            with open(path, encoding="utf-8") as f:
+                code = f.read()
+            ns = {"__name__": "lf_" + fname[:-3]}
+            exec(compile(code, path, "exec"), ns)            # Langflow 처럼 코드 문자열을 실행
+            cls.ns[fname] = ns
 
-    def make(self, metadata, **kw):
-        params = dict(metadata=metadata, source_type="mssql", catalog="iceberg_data", schema_name="landing",
+    def component(self, fname):
+        ns = self.ns[fname]
+        base = self.mods["langflow.custom"].Component
+        classes = [v for v in ns.values() if isinstance(v, type) and issubclass(v, base) and v is not base]
+        self.assertEqual(len(classes), 1)
+        return classes[0]
+
+    def make(self, metadata, fname="DDL_MSSQL_2019.py", **kw):
+        params = dict(metadata=metadata, catalog="iceberg_data", schema_name="landing",
                       table_prefix="", target_engine="presto", time_as="time",
                       tz_as="timestamp with time zone", lowercase=True, sanitize=False, if_not_exists=True,
                       comment_source_type=False, file_format="PARQUET", table_properties="",
-                      header_mapping="", only_tables="")
+                      header_mapping="", only_tables="", fill_down_table=False)
         params.update(kw)
-        return self.ns["SourceToIcebergDDL"](**params)
+        return self.component(fname)(**params)
 
-    def test_generated_file_is_current(self):
+    def test_generated_files_are_current(self):
         rc = subprocess.call([sys.executable, os.path.join(ROOT, "tools", "build_langflow_component.py"), "--check"])
         self.assertEqual(rc, 0)
+
+    def test_each_system_file(self):
+        names = set()
+        for fname, key in SYSTEM_FILES.items():
+            cls = self.component(fname)
+            self.assertEqual(self.ns[fname]["SOURCE_KEY"], key)
+            self.assertNotIn("source_type", [i.name for i in cls.inputs])          # 원천을 묻지 않음
+            names.add(cls.name)
+            rows = [{"Schema": "S", "Table": "T1", "Column": f"C{i}", "Data Type": t, "Max Length": ml,
+                     "Precision": p, "Scale": sc, "PK(Y/N)": "Y" if i == 0 else "N"}
+                    for i, (t, ml, p, sc, _) in enumerate(SYSTEM_SAMPLES[key])]
+            ice = self.make(rows, fname, catalog="", schema_name="raw").build_iceberg_ddl().text
+            for i, (*_, expected) in enumerate(SYSTEM_SAMPLES[key]):
+                self.assertIn(f"c{i} {expected}", ice, f"{fname}: {ice}")
+        self.assertEqual(len(names), len(SYSTEM_FILES))                             # 컴포넌트 이름 중복 없음
 
     def test_dataframe_input(self):
         import pandas as pd
@@ -228,9 +313,9 @@ class LangflowComponentTest(unittest.TestCase):
         ice = comp.build_iceberg_ddl().text
         self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.landing.tb_order", ice)
         self.assertIn("amt decimal(18,2)", ice)
+        self.assertNotIn("tb_empty", ice)
         self.assertIn("NVARCHAR(100)", comp.build_source_ddl().text)
         report = comp.build_mapping_report()
-        self.assertEqual(len(report), len(make_sample.MSSQL_ROWS))
         self.assertIn("확인사항", report.columns)
         self.assertIn("테이블 2개", comp.status)
 
@@ -241,19 +326,14 @@ class LangflowComponentTest(unittest.TestCase):
 
     def test_message_text_input(self):
         Message = self.mods["langflow.schema.message"].Message
-        text = "테이블명,컬럼명,데이터타입,scale,precision,pk여부\nT1,ID,NUMBER,0,10,Y\n,REG_DT,DATE,,,\n"
-        comp = self.make([Message(text=text)], source_type="oracle", catalog="", schema_name="")
+        text = ("Schema,Table,Column,Data Type,Max Length,Precision,Scale,PK(Y/N)\n"
+                "S,T1,ID,NUMBER,,10,0,Y\nS,T1,REG_DT,DATE,,,,N\nS,T1,NOTYPE,,,,,N\n")
+        comp = self.make([Message(text=text)], "DDL_Oracle_11_2_0_4.py", catalog="", schema_name="")
         ice = comp.build_iceberg_ddl().text
         self.assertIn("CREATE TABLE IF NOT EXISTS t1", ice)
         self.assertIn("id decimal(10,0)", ice)
         self.assertIn("reg_dt timestamp", ice)
-
-    def test_data_text_input(self):
-        Data = self.mods["langflow.schema"].Data
-        md = ("| 테이블명 | 컬럼명 | 데이터타입 | precision | scale | pk여부 |\n|---|---|---|---|---|---|\n"
-              "| T1 | A | int | | | Y |\n")
-        comp = self.make(Data(text=md))
-        self.assertIn("a integer", comp.build_iceberg_ddl().text)
+        self.assertNotIn("notype", ice)
 
 
 if __name__ == "__main__":

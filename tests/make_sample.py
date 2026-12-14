@@ -2,39 +2,41 @@
 
 python tests/make_sample.py samples/sample_mssql.xlsx
 """
-from __future__ import annotations
-
 import os
 import sys
 
-from openpyxl import Workbook
-
-HEADER = ["테이블명", "컬럼명", "데이터타입", "scale", "precision", "pk여부"]
+HEADER = ["Schema", "Table", "Column", "Data Type", "Max Length", "Precision", "Scale", "PK(Y/N)"]
 
 MSSQL_ROWS = [
-    ["TB_ORDER", "ORDER_ID", "bigint", None, None, "Y"],
-    [None, "ORDER_NO", "varchar", None, 20, "Y"],          # 테이블명 비움(병합 셀 가정)
-    [None, "CUST_NM", "nvarchar", None, 100, None],
-    [None, "MEMO", "nvarchar", None, -1, None],             # nvarchar(max)
-    [None, "AMT", "decimal", 2, 18, None],
-    [None, "FEE", "money", None, None, None],
-    [None, "USE_YN", "bit", None, None, None],
-    [None, "QTY", "tinyint", None, None, None],
-    [None, "ORDER_DT", "datetime2", None, 7, None],
-    [None, "REG_DTM", "datetime", None, None, None],
-    [None, "TZ_DTM", "datetimeoffset", None, None, None],
-    [None, "ROW_GUID", "uniqueidentifier", None, None, None],
-    [None, "ROW_VER", "timestamp", None, None, None],
-    [None, "Order", "int", None, None, None],               # 예약어
-    ["TB_CODE", "CD", "char", None, 3, "Y"],
-    [None, "CD_NM", "nvarchar(200)", None, None, None],     # 타입에 길이가 같이 적힌 경우
-    [None, "SORT_SEQ", "numeric", 0, 5, None],
-    [None, "XML_DATA", "xml", None, None, None],
-    [None, "WEIRD", "cursor_type", None, None, None],       # 매핑 없는 타입
+    ["dbo", "TB_ORDER", "ORDER_ID", "bigint", None, 19, 0, "Y"],
+    ["dbo", "TB_ORDER", "ORDER_NO", "varchar", 20, None, None, "Y"],
+    ["dbo", "TB_ORDER", "CUST_NM", "nvarchar", 100, None, None, "N"],
+    ["dbo", "TB_ORDER", "MEMO", "nvarchar", -1, None, None, "N"],           # nvarchar(max)
+    ["dbo", "TB_ORDER", "AMT", "decimal", None, 18, 2, "N"],
+    ["dbo", "TB_ORDER", "FEE", "money", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "USE_YN", "bit", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "QTY", "tinyint", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "ORDER_DT", "datetime2", None, 27, 7, "N"],         # sys.columns 형식
+    ["dbo", "TB_ORDER", "REG_DTM", "datetime", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "TZ_DTM", "datetimeoffset", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "ROW_GUID", "uniqueidentifier", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "ROW_VER", "timestamp", None, None, None, "N"],
+    ["dbo", "TB_ORDER", "Order", "int", None, None, None, "N"],             # 예약어
+    ["dbo", "TB_ORDER", "NO_TYPE_COL", None, None, None, None, "N"],        # Data Type 없음 → 컬럼 제외
+    ["dbo", "TB_CODE", "CD", "char", 3, None, None, "Y"],
+    ["dbo", "TB_CODE", "CD_NM", "nvarchar(200)", None, None, None, "N"],    # 타입에 길이가 같이 적힌 경우
+    ["dbo", "TB_CODE", "SORT_SEQ", "numeric", None, 5, 0, "N"],
+    ["dbo", "TB_CODE", "XML_DATA", "xml", None, None, None, "N"],
+    ["dbo", "TB_CODE", "WEIRD", "cursor_type", None, None, None, "N"],      # 매핑 없는 타입
+    ["dbo", "TB_EMPTY", "A", None, None, None, None, "N"],                  # 모든 컬럼 Data Type 없음 → 테이블 제외
+    ["dbo", "TB_EMPTY", "B", None, None, None, None, "N"],
+    ["dbo", None, "ORPHAN", "int", None, None, None, "N"],                  # Table 없음 → 행 제외
+    ["dbo", "TB_CODE", None, "int", None, None, None, "N"],                 # Column 없음 → 행 제외
 ]
 
 
 def build(path: str, rows=None) -> str:
+    from openpyxl import Workbook
     rows = rows or MSSQL_ROWS
     wb = Workbook()
     ws = wb.active

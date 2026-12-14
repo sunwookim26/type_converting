@@ -1,7 +1,7 @@
 """Langflow 커스텀 컴포넌트: 원천 메타데이터 → 원천 DDL / Iceberg(Presto) DDL.
 
 이 파일은 개발용 템플릿이다. Langflow 에 붙여 넣을 파일은
-`python tools/build_langflow_component.py` 로 생성되는 `langflow_component/SourceToIcebergDDL.py`.
+`python tools/build_langflow_component.py` 로 생성되는 원천 시스템별 `langflow_component/DDL_*.py`.
 (아래 DEV IMPORT 구간이 ddlconv/core.py 내용으로 통째로 치환되어 단일 파일이 된다)
 """
 import json
@@ -13,8 +13,7 @@ from langflow.schema.message import Message
 
 # --- BEGIN DEV IMPORT ---
 from ddlconv.core import (  # noqa: F401
-    HEADER_ALIASES, SOURCES, Options, convert_rows, is_blank, parse_properties, parse_table_text,
-    resolve_headers, resolve_source,
+    Options, convert_rows, parse_properties, parse_table_text, resolve_headers, resolve_source,
 )
 # --- END DEV IMPORT ---
 
@@ -66,12 +65,17 @@ def collect_rows(items) -> list:
     return rows
 
 
-class SourceToIcebergDDL(Component):
-    display_name = "원천 → Iceberg DDL"
-    description = ("원천 테이블/컬럼 메타데이터(테이블명·컬럼명·데이터타입·precision·scale·PK)를 받아 "
-                   "원천 기준 DDL 과 Apache Iceberg(Presto) DDL, 타입 매핑 리포트를 만든다.")
+# 원천 시스템 (tools/build_langflow_component.py 가 시스템별 파일을 만들 때 채운다)
+SOURCE_KEY = "__SOURCE_KEY__"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva
+SOURCE_LABEL = "__SOURCE_LABEL__"      # 화면 표시용. 예) Oracle 11.2.0.4
+
+
+class SourceToIcebergDDL__SUFFIX__(Component):
+    display_name = "Iceberg DDL · __SOURCE_LABEL__"
+    description = ("__SOURCE_LABEL__ 테이블/컬럼 메타데이터(Schema·Table·Column·Data Type·Max Length·"
+                   "Precision·Scale·PK)를 받아 원천 DDL 과 Apache Iceberg(Presto) DDL 을 텍스트로 만든다.")
     icon = "database"
-    name = "SourceToIcebergDDL"
+    name = "SourceToIcebergDDL__SUFFIX__"
 
     inputs = [
         HandleInput(
@@ -80,14 +84,7 @@ class SourceToIcebergDDL(Component):
             input_types=["DataFrame", "Data", "Message"],
             is_list=True,
             required=True,
-            info="엑셀 파싱 결과(DataFrame 권장). 1행 헤더: 테이블명, 컬럼명, 데이터타입, precision, scale, pk여부",
-        ),
-        DropdownInput(
-            name="source_type",
-            display_name="원천 종류",
-            options=list(SOURCES.keys()),
-            value="mssql",
-            info="mssql / oracle / db2 / mysql / sap_abap / veeva / adf",
+            info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N)",
         ),
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data 의 Iceberg 카탈로그 이름 (비우면 생략)"),
@@ -115,6 +112,8 @@ class SourceToIcebergDDL(Component):
                        info='헤더 이름이 다를 때. 예) {"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE"}'),
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
+        BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
+                  info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]
 
     outputs = [
@@ -144,8 +143,9 @@ class SourceToIcebergDDL(Component):
             time_as=self.time_as,
             tz_as=self.tz_as,
         )
-        result = convert_rows(rows, resolve_source(self.source_type), opt, self.target_engine or "presto",
-                              header_overrides=header_overrides, only_tables=only)
+        result = convert_rows(rows, resolve_source(SOURCE_KEY), opt, self.target_engine or "presto",
+                              header_overrides=header_overrides, only_tables=only,
+                              fill_down_table=bool(getattr(self, "fill_down_table", False)))
         self.status = result.summary()
         return result
 
