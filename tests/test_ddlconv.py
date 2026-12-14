@@ -250,7 +250,7 @@ def _install_fake_langflow():
 SYSTEM_FILES = {
     "DDL_VeevaVault.py": "veeva", "DDL_Oracle_10_2_0_5.py": "oracle", "DDL_Oracle_11_2_0_4.py": "oracle",
     "DDL_MSSQL_2012.py": "mssql", "DDL_MSSQL_2017.py": "mssql", "DDL_MSSQL_2019.py": "mssql",
-    "DDL_IBM_DB2.py": "db2", "DDL_MySQL_8_4.py": "mysql",
+    "DDL_IBM_DB2.py": "db2", "DDL_MySQL_8_4.py": "mysql", "DDL_SAP_ABAP.py": "sap_abap",
 }
 # 시스템별 최소 샘플: (타입, Max Length, Precision, Scale) → 기대하는 Iceberg 타입
 SYSTEM_SAMPLES = {
@@ -264,6 +264,10 @@ SYSTEM_SAMPLES = {
             ("TIMESTAMP", None, None, 6, "timestamp")],
     "mysql": [("varchar", 100, None, None, "varchar"), ("int unsigned", None, 10, 0, "bigint"),
               ("datetime", None, None, None, "timestamp")],
+    # SAP: 자릿수가 Max Length(LENG), 소수 자릿수가 Scale(DECIMALS) 로 들어오는 경우
+    "sap_abap": [("CHAR", 10, None, None, "varchar"), ("CURR", 13, None, 2, "decimal(13,2)"),
+                 ("QUAN", 13, None, 3, "decimal(13,3)"), ("UNIT", 3, None, None, "varchar"),
+                 ("DATS", 8, None, None, "varchar"), ("INT4", 10, None, None, "integer")],
 }
 
 

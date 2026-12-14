@@ -467,6 +467,12 @@ MYSQL_ALIASES = {
 }
 
 _SAP_DECFLOAT = simple(DOUBLE, note="DF16/DF34(decfloat) → DOUBLE, 정밀도 손실 가능")
+
+
+def _sap_decimal(ctx):
+    """SAP DEC/CURR/QUAN: 자릿수는 보통 Max Length(DD03L-LENG), 소수 자릿수는 Scale(DECIMALS)."""
+    p = ctx.p if ctx.p else ctx.length
+    return decimal()(Ctx(ctx.base, ctx.raw, p, ctx.s, ctx.is_max, ctx.length))
 SAP_ABAP_RULES = {
     # landing zone 은 원천 그대로가 목적 → DATS/TIMS/NUMC 는 문자열 ('00000000', 앞자리 0 보존)
     "CHAR": string(fixed=True),
@@ -481,9 +487,9 @@ SAP_ABAP_RULES = {
     "SSTRING": string(),
     "STRING": string(),
     "LCHR": string(),
-    "DEC": decimal(),
-    "CURR": decimal(),
-    "QUAN": decimal(),
+    "DEC": _sap_decimal,
+    "CURR": _sap_decimal,
+    "QUAN": _sap_decimal,
     "INT1": simple(SMALLINT),
     "INT2": simple(SMALLINT),
     "INT4": simple(INT),
@@ -827,10 +833,11 @@ def render_source_type(col: Column, canon: Canonical, source: str) -> str:
         if col.is_max or any(v is not None and v < 0 for v in (col.length, col.precision)):
             return f"{base}(MAX)" if source == "mssql" else base
         return f"{base}({canon.length})" if canon.length else base
-    if canon.kind == DECIMAL and col.precision is not None:
+    if canon.kind == DECIMAL and (col.precision or col.length):
+        p = col.precision or col.length            # SAP DEC/CURR/QUAN 은 자릿수가 Max Length 에 있음
         if col.scale is not None:
-            return f"{base}({col.precision},{col.scale})"
-        return f"{base}({col.precision})"
+            return f"{base}({p},{col.scale})"
+        return f"{base}({p})"
     return base
 
 

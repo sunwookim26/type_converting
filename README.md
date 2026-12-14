@@ -12,6 +12,9 @@
 > | MS-SQL 2019 | [`langflow_component/DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
 > | IBM DB2 | [`langflow_component/DDL_IBM_DB2.py`](langflow_component/DDL_IBM_DB2.py) |
 > | MySQL 8.4 | [`langflow_component/DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) |
+> | SAP (Data Type 이 `CHAR`, `NUMC`, `DATS`, `CURR`, `QUAN`, `UNIT` 같은 ABAP 타입일 때) | [`langflow_component/DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
+>
+> DB 가 Oracle 이어도 **SAP 시스템 메타라면 SAP 파일**을 쓰세요. Oracle 파일은 `CURR`, `QUAN`, `INT4` 같은 ABAP 타입을 모릅니다.
 >
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
 > 원천 시스템은 파일마다 고정되어 있어서 따로 고를 필요가 없습니다. 별도 설치도 필요 없습니다.
@@ -158,6 +161,7 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 | IBM DB2 | 자릿수 없는 `DECIMAL` → `decimal(5,0)`, `DECFLOAT` → `double` + 경고, `GRAPHIC`/`VARGRAPHIC` → `varchar`, `CHAR FOR BIT DATA` → `varbinary` |
 | MySQL 8.4 | `int unsigned` → `bigint`, `bigint unsigned` → `decimal(20,0)`, `tinyint(1)` → `integer` + boolean 검토 경고, `json`/`enum`/`set` → `varchar` |
 | Veeva Vault | `String`/`Picklist`/`Object` → `varchar`, 자릿수 있는 `Number` → `decimal`, 자릿수 없으면 `double` + 경고, `DateTime` → `timestamp with time zone`(UTC) |
+| SAP (ABAP 타입) | `CHAR`/`UNIT`/`CUKY`/`CLNT`/`LANG` → `varchar`, `NUMC` → `varchar`(앞자리 0 보존), `DATS`/`TIMS` → `varchar`(`00000000` 같은 값 때문에), `DEC`/`CURR`/`QUAN` → `decimal(Max Length, Scale)`, `INT1`/`INT2`/`INT4` → `integer`, `INT8` → `bigint`, `FLTP` → `double`. 원천 DDL 은 참고용 |
 
 같은 DBMS 의 버전별 파일(Oracle 10g/11g, MS-SQL 2012/2017/2019)은 현재 같은 규칙을 씁니다.
 버전별로 달리 처리할 타입이 생기면 해당 파일만 따로 바꿀 수 있습니다.

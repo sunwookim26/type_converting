@@ -27,6 +27,7 @@ SYSTEMS = [
     ("DDL_MSSQL_2019.py", "mssql", "MS-SQL 2019", "MSSQL2019"),
     ("DDL_IBM_DB2.py", "db2", "IBM DB2", "IBMDB2"),
     ("DDL_MySQL_8_4.py", "mysql", "MySQL 8.4", "MySQL84"),
+    ("DDL_SAP_ABAP.py", "sap_abap", "SAP (ABAP 타입)", "SAPABAP"),
 ]
 
 HEADER = '''"""Iceberg DDL 생성기 · {label}  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
