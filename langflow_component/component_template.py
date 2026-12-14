@@ -66,7 +66,7 @@ def collect_rows(items) -> list:
 
 
 # 원천 시스템 (tools/build_langflow_component.py 가 시스템별 파일을 만들 때 채운다)
-SOURCE_KEY = "__SOURCE_KEY__"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo
+SOURCE_KEY = "__SOURCE_KEY__"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo / salesforce
 SOURCE_LABEL = "__SOURCE_LABEL__"      # 화면 표시용. 예) Oracle 11.2.0.4
 
 

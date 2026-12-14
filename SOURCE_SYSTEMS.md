@@ -1,0 +1,49 @@
+# 원천 시스템별 DDL 변환 파일
+
+원천 시스템마다 Langflow Custom Component 에 붙여 넣을 파일입니다. 파일은 모두 `langflow_component/` 폴더에 있습니다.
+
+**고르는 기준은 DB 가 아니라 엑셀의 `Data Type` 칸에 적힌 타입 이름입니다.**
+SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으로 적혀 있으면 솔루션 파일,
+`VARCHAR2`, `nvarchar` 같은 DB 타입으로 적혀 있으면 DB 파일을 씁니다.
+
+| No | 시스템 | 원천 DB | 솔루션 | 사용할 파일 | 비고 |
+|---|---|---|---|---|---|
+| 1 | EQUIS | Veeva Vault | Veeva | [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) | |
+| 2 | MDM | Oracle 11.2.0.4 | SAP MDG 7.0 SP05 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) | Data Type 이 Oracle 타입이면 [`DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) |
+| 3 | LIMS | MS-SQL 2017 | STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) | |
+| 4 | ERP | Oracle 10.2.0.5 | SAP ERP ECC 6.0 EhP4 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) | Data Type 이 Oracle 타입이면 [`DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) |
+| 5 | EAM | IBM DB2 11.1.0.0 | IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) | Data Type 이 Db2 타입이면 [`DDL_IBM_DB2.py`](langflow_component/DDL_IBM_DB2.py) |
+| 6 | MES | MS-SQL 2012, 2019 | Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | DB 인스턴스 버전에 맞춰 선택 (변환 규칙은 같음) |
+| 7 | MX | MS-SQL 2019 Enterprise | Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
+| 8 | SHE | Oracle 11.2.0.4 | Nexacro | [`DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) | Nexacro 는 화면 프레임워크 → DB 타입 기준 |
+| 9 | SCP | MS-SQL 2019 Standard | In house | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
+| 10 | CAMS | MS-SQL 2019 | IdentityIQ | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
+| 11 | SRM | Oracle 12.2.0.1.0 | emro SMARTsuite 9.1 | [`DDL_Oracle_12_2_0_1.py`](langflow_component/DDL_Oracle_12_2_0_1.py) | |
+| 12 | BCMS | MS-SQL 2019 | (없음) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
+| 13 | SFDC | Salesforce | Salesforce | [`DDL_Salesforce.py`](langflow_component/DDL_Salesforce.py) | 화면 표기(`Text`, `Lookup` …)·API 표기(`string`, `reference` …) 모두 인식 |
+| 14 | BSCM | MS-SQL 2017 | AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) | |
+| 15 | CRMS | MS-SQL 2019 | (없음) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
+| 16 | LAS | MySQL 8.4 | Law.ai | [`DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) | |
+
+## 파일별로 묶으면
+
+| 파일 | 시스템 |
+|---|---|
+| `DDL_VeevaVault.py` | EQUIS |
+| `DDL_SAP_ABAP.py` | MDM, ERP |
+| `DDL_Maximo.py` | EAM |
+| `DDL_Salesforce.py` | SFDC |
+| `DDL_Oracle_11_2_0_4.py` | SHE |
+| `DDL_Oracle_12_2_0_1.py` | SRM |
+| `DDL_MSSQL_2017.py` | LIMS, BSCM |
+| `DDL_MSSQL_2012.py` | MES (2012 인스턴스) |
+| `DDL_MSSQL_2019.py` | MES (2019 인스턴스), MX, SCP, CAMS, BCMS, CRMS |
+| `DDL_MySQL_8_4.py` | LAS |
+
+`DDL_Oracle_10_2_0_5.py`(ERP), `DDL_IBM_DB2.py`(EAM), `DDL_Oracle_11_2_0_4.py`(MDM) 는
+SAP·Maximo 엑셀이 솔루션 타입이 아니라 DB 타입으로 작성된 경우에만 씁니다.
+
+## 엑셀 Data Type 이 예상과 다를 때
+
+변환 결과에서 `매핑 없는 타입` 경고가 많이 나오면 엑셀이 다른 기준(솔루션 타입 등)으로 작성됐을 가능성이 큽니다.
+매핑 리포트의 `원천타입` 값 몇 개를 알려 주면 맞는 파일로 안내하거나 규칙을 추가합니다.

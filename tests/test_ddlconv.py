@@ -265,7 +265,7 @@ SYSTEM_FILES = {
     "DDL_VeevaVault.py": "veeva", "DDL_Oracle_10_2_0_5.py": "oracle", "DDL_Oracle_11_2_0_4.py": "oracle",
     "DDL_MSSQL_2012.py": "mssql", "DDL_MSSQL_2017.py": "mssql", "DDL_MSSQL_2019.py": "mssql",
     "DDL_IBM_DB2.py": "db2", "DDL_MySQL_8_4.py": "mysql", "DDL_SAP_ABAP.py": "sap_abap",
-    "DDL_Maximo.py": "maximo",
+    "DDL_Maximo.py": "maximo", "DDL_Oracle_12_2_0_1.py": "oracle", "DDL_Salesforce.py": "salesforce",
 }
 # 시스템별 최소 샘플: (타입, Max Length, Precision, Scale) → 기대하는 Iceberg 타입
 SYSTEM_SAMPLES = {
@@ -289,6 +289,12 @@ SYSTEM_SAMPLES = {
                ("DECIMAL", 15, None, 3, "decimal(15,3)"), ("YORN", 1, None, None, "integer"),
                ("DURATION", 8, None, 2, "double"), ("DATE", None, None, None, "date"),
                ("INTEGER", 12, None, None, "integer"), ("CRYPTO", 50, None, None, "varbinary")],
+    # Salesforce: 화면 표기 Number(16, 2) = 정수 16 + 소수 2 → decimal(18,2), API 표기도 인식
+    "salesforce": [("Text", 80, None, None, "varchar"), ("Number(16, 2)", None, None, None, "decimal(18,2)"),
+                   ("Currency", None, 18, 2, "decimal(18,2)"), ("Checkbox", None, None, None, "boolean"),
+                   ("Date", None, None, None, "date"), ("Date/Time", None, None, None, "timestamp with time zone"),
+                   ("Lookup(Account)", None, None, None, "varchar"), ("reference", 18, None, None, "varchar"),
+                   ("boolean", None, None, None, "boolean"), ("int", None, 9, 0, "integer")],
 }
 
 

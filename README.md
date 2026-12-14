@@ -1,22 +1,27 @@
 # type_converting
 
-> ## ⬇️ 원천 시스템에 맞는 파일 하나만 받으면 됩니다
+> ## ⬇️ 원천 시스템별로 이 파일을 받으세요
 >
-> | 원천 시스템 | 받을 파일 |
-> |---|---|
-> | Veeva Vault | [`langflow_component/DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) |
-> | Oracle 10.2.0.5 | [`langflow_component/DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) |
-> | Oracle 11.2.0.4 | [`langflow_component/DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) |
-> | MS-SQL 2012 | [`langflow_component/DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) |
-> | MS-SQL 2017 | [`langflow_component/DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
-> | MS-SQL 2019 | [`langflow_component/DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | IBM DB2 | [`langflow_component/DDL_IBM_DB2.py`](langflow_component/DDL_IBM_DB2.py) |
-> | MySQL 8.4 | [`langflow_component/DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) |
-> | SAP (Data Type 이 `CHAR`, `NUMC`, `DATS`, `CURR`, `QUAN`, `UNIT` 같은 ABAP 타입일 때) | [`langflow_component/DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
-> | IBM Maximo (Data Type 이 `ALN`, `UPPER`, `YORN`, `AMOUNT`, `DATETIME` 같은 Maximo 타입일 때) | [`langflow_component/DDL_Maximo.py`](langflow_component/DDL_Maximo.py) |
+> | 시스템 | 원천 DB · 솔루션 | 받을 파일 |
+> |---|---|---|
+> | EQUIS | Veeva Vault | [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) |
+> | MDM | Oracle 11.2.0.4 · SAP MDG 7.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
+> | LIMS | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
+> | ERP | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
+> | EAM | IBM DB2 11.1 · IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) |
+> | MES | MS-SQL 2012 / 2019 · Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | MX | MS-SQL 2019 · Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | SHE | Oracle 11.2.0.4 · Nexacro | [`DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) |
+> | SCP | MS-SQL 2019 · In house | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | CAMS | MS-SQL 2019 · IdentityIQ | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | SRM | Oracle 12.2.0.1 · emro SMARTsuite 9.1 | [`DDL_Oracle_12_2_0_1.py`](langflow_component/DDL_Oracle_12_2_0_1.py) |
+> | BCMS | MS-SQL 2019 | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | SFDC | Salesforce | [`DDL_Salesforce.py`](langflow_component/DDL_Salesforce.py) |
+> | BSCM | MS-SQL 2017 · AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
+> | CRMS | MS-SQL 2019 | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | LAS | MySQL 8.4 · Law.ai | [`DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) |
 >
-> **엑셀의 Data Type 이 DBMS 타입이 아니라 솔루션 타입이면 솔루션 파일**을 쓰세요.
-> 예) DB 가 Oracle 이어도 SAP 메타면 SAP 파일, DB 가 Db2 여도 Maximo 메타면 Maximo 파일.
+> 기준과 예외(엑셀이 DB 타입으로 적힌 경우 등)는 [`SOURCE_SYSTEMS.md`](SOURCE_SYSTEMS.md) 에 정리되어 있습니다.
 >
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
 > 원천 시스템은 파일마다 고정되어 있어서 따로 고를 필요가 없습니다. 별도 설치도 필요 없습니다.
@@ -177,15 +182,16 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 | 원천 | 주요 규칙 |
 |---|---|
 | 공통 | 모든 문자형 → `varchar` (Iceberg 는 길이 제약 없음), `tinyint`/`smallint` → `integer`, decimal precision 38 초과 → 38 + 경고, 매핑 없는 타입 → `varchar` + 경고 |
-| Oracle 10.2.0.5 / 11.2.0.4 | `NUMBER(p,s)` → `decimal(p,s)`, 자릿수 없는 `NUMBER` → `decimal(38,10)` + 경고, `DATE` → `timestamp`(시분초 포함), `CLOB` → `varchar`, `BLOB`/`RAW` → `varbinary` |
+| Oracle 10.2.0.5 / 11.2.0.4 / 12.2.0.1 | `NUMBER(p,s)` → `decimal(p,s)`, 자릿수 없는 `NUMBER` → `decimal(38,10)` + 경고, `DATE` → `timestamp`(시분초 포함), `CLOB` → `varchar`, `BLOB`/`RAW` → `varbinary` |
 | MS-SQL 2012 / 2017 / 2019 | `bit` → `boolean`, `money` → `decimal(19,4)`, `datetime2(7)` → `timestamp` + 소수초 절삭 경고, `datetimeoffset` → `timestamp with time zone`, `timestamp`(rowversion) → `varbinary`, `uniqueidentifier` → `varchar` |
 | IBM DB2 | 자릿수 없는 `DECIMAL` → `decimal(5,0)`, `DECFLOAT` → `double` + 경고, `GRAPHIC`/`VARGRAPHIC` → `varchar`, `CHAR FOR BIT DATA` → `varbinary` |
 | MySQL 8.4 | `int unsigned` → `bigint`, `bigint unsigned` → `decimal(20,0)`, `tinyint(1)` → `integer` + boolean 검토 경고, `json`/`enum`/`set` → `varchar` |
 | Veeva Vault | `String`/`Picklist`/`Object` → `varchar`, 자릿수 있는 `Number` → `decimal`, 자릿수 없으면 `double` + 경고, `DateTime` → `timestamp with time zone`(UTC) |
 | IBM Maximo | `ALN`/`UPPER`/`LOWER`/`LONGALN`/`GL`/`CLOB` → `varchar`, `DATETIME` → `timestamp`, `DATE` → `date`, `TIME` → `time`, `DECIMAL` → `decimal(Max Length, Scale)`, `AMOUNT` → `decimal(Max Length, Scale)`(비면 10,2), `INTEGER`/`SMALLINT`/`YORN`(1/0) → `integer`, `BIGINT` → `bigint`, `FLOAT`/`DURATION` → `double`, `BLOB`/`CRYPTO`/`CRYPTOX` → `varbinary`. 원천 DDL 은 참고용 |
+| Salesforce | `Text`/`Text Area`/`Picklist`/`Email`/`Phone`/`URL`/`Auto Number`/`Formula` → `varchar`, `Lookup`/`Master-Detail`/`id` → `varchar`(18자리 ID), `Number(16, 2)` → `decimal(18,2)`(화면 표기는 정수부+소수부), `Currency`/`Percent` → `decimal`, `Checkbox` → `boolean`, `Date` → `date`, `Date/Time` → `timestamp with time zone`(UTC). API 표기(`string`, `reference`, `double`, `boolean`, `datetime` …)도 인식. 원천 DDL 은 참고용 |
 | SAP (ABAP 타입) | `CHAR`/`UNIT`/`CUKY`/`CLNT`/`LANG` → `varchar`, `NUMC` → `varchar`(앞자리 0 보존), `DATS`/`TIMS` → `varchar`(`00000000` 같은 값 때문에), `DEC`/`CURR`/`QUAN` → `decimal(Max Length, Scale)`, `INT1`/`INT2`/`INT4` → `integer`, `INT8` → `bigint`, `FLTP` → `double`. 원천 DDL 은 참고용 |
 
-같은 DBMS 의 버전별 파일(Oracle 10g/11g, MS-SQL 2012/2017/2019)은 현재 같은 규칙을 씁니다.
+같은 DBMS 의 버전별 파일(Oracle 10g/11g/12c, MS-SQL 2012/2017/2019)은 현재 같은 규칙을 씁니다.
 버전별로 달리 처리할 타입이 생기면 해당 파일만 따로 바꿀 수 있습니다.
 
 ---

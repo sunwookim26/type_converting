@@ -593,6 +593,70 @@ MAXIMO_RULES = {
 MAXIMO_ALIASES = {"YN": "YORN", "NUMERIC": "DECIMAL", "INT": "INTEGER"}
 
 
+def _sf_number(default_p=18, default_s=0):
+    """Salesforce Number/Currency/Percent.
+    화면 표기 'Number(16, 2)' 는 정수부 16자리 + 소수부 2자리 → decimal(18,2).
+    Precision/Scale 칸(describe API)은 전체 자릿수 → 그대로 사용."""
+    def _r(ctx):
+        p, s = ctx.p, ctx.s
+        if "(" in (ctx.raw or "") and p is not None:
+            p = p + (s or 0)
+        if p is None and ctx.length:
+            p = ctx.length
+        return decimal(default_p, default_s)(Ctx(ctx.base, ctx.raw, p, s, ctx.is_max, ctx.length))
+    return _r
+
+
+# Salesforce 필드 타입 — 설정 화면 표기(Text, Picklist ...)와 API(describe) 표기(string, reference ...) 모두
+SALESFORCE_RULES = {
+    "TEXT": string(),
+    "TEXT AREA": string(),
+    "TEXT AREA LONG": string(),
+    "TEXT AREA RICH": string(note="Rich Text 는 HTML 문자열"),
+    "TEXT ENCRYPTED": string(note="암호화 텍스트: API 권한에 따라 마스킹된 값으로 추출될 수 있음"),
+    "EMAIL": string(),
+    "PHONE": string(),
+    "URL": string(),
+    # 'Picklist (Multi-Select)' 는 괄호가 타입 일부라 원문(raw)으로 구분
+    "PICKLIST": lambda ctx: string(note="다중 선택 Picklist 는 ';' 로 구분된 문자열"
+                                   if "MULTI" in (ctx.raw or "").upper() else None)(ctx),
+    "PICKLIST MULTI-SELECT": string(note="다중 선택 Picklist 는 ';' 로 구분된 문자열"),
+    "LOOKUP RELATIONSHIP": string(note="참조 레코드 ID (18자리)"),
+    "MASTER-DETAIL RELATIONSHIP": string(note="참조 레코드 ID (18자리)"),
+    "EXTERNAL LOOKUP RELATIONSHIP": string(),
+    "HIERARCHY": string(note="참조 레코드 ID (18자리)"),
+    "ID": string(note="Salesforce 레코드 ID (18자리)"),
+    "AUTO NUMBER": string(),
+    "FORMULA": string(note="Formula 결과 타입 확인 필요, 임시로 문자열"),
+    "ROLL-UP SUMMARY": _sf_number(),
+    "NUMBER": _sf_number(),
+    "CURRENCY": _sf_number(18, 2),
+    "PERCENT": _sf_number(18, 2),
+    "CHECKBOX": simple(BOOLEAN),
+    "DATE": simple(DATE),
+    "DATE/TIME": simple(TIMESTAMP_TZ, note="Salesforce 날짜/시간은 UTC"),
+    "TIME": simple(TIME),
+    "GEOLOCATION": string(note="위치(위도/경도) 복합 필드 → 문자열, 필요 시 __Latitude__s/__Longitude__s 로 분리"),
+    "ADDRESS": string(note="주소 복합 필드 → 문자열(JSON)"),
+    "INT": simple(INT),
+    "LONG": simple(BIGINT),
+    "BASE64": binary(),
+    "ANYTYPE": string(note="anyType: 값 형식 확인 필요"),
+}
+SALESFORCE_ALIASES = {
+    # API(describe) 표기
+    "STRING": "TEXT", "TEXTAREA": "TEXT AREA", "ENCRYPTEDSTRING": "TEXT ENCRYPTED",
+    "MULTIPICKLIST": "PICKLIST MULTI-SELECT", "COMBOBOX": "PICKLIST", "REFERENCE": "LOOKUP RELATIONSHIP",
+    "BOOLEAN": "CHECKBOX", "DOUBLE": "NUMBER", "DATETIME": "DATE/TIME", "LOCATION": "GEOLOCATION",
+    # 화면 표기 변형
+    "TEXT AREA (LONG)": "TEXT AREA LONG", "LONG TEXT AREA": "TEXT AREA LONG", "TEXT AREA (RICH)": "TEXT AREA RICH",
+    "RICH TEXT AREA": "TEXT AREA RICH", "TEXT (ENCRYPTED)": "TEXT ENCRYPTED", "PICKLIST (MULTI-SELECT)":
+    "PICKLIST MULTI-SELECT", "LOOKUP": "LOOKUP RELATIONSHIP", "MASTER-DETAIL": "MASTER-DETAIL RELATIONSHIP",
+    "DATE TIME": "DATE/TIME", "DATETIME (UTC)": "DATE/TIME", "ROLLUP SUMMARY": "ROLL-UP SUMMARY",
+    "AUTONUMBER": "AUTO NUMBER",
+}
+
+
 # 원천 이름 → (설명, 규칙, 별칭, 원천 DDL 실행 가능 여부)
 SOURCES = OrderedDict([
     ("mssql", ("MS SQL Server 2012~2019", MSSQL_RULES, MSSQL_ALIASES, True)),
@@ -602,6 +666,8 @@ SOURCES = OrderedDict([
     ("sap_abap", ("SAP ABAP Dictionary (CHAR, NUMC, DATS, CURR ...)", SAP_ABAP_RULES, SAP_ABAP_ALIASES, False)),
     ("veeva", ("Veeva Vault 필드 타입", VEEVA_RULES, VEEVA_ALIASES, False)),
     ("maximo", ("IBM Maximo 속성 타입 (ALN, UPPER, YORN, AMOUNT ...)", MAXIMO_RULES, MAXIMO_ALIASES, False)),
+    ("salesforce", ("Salesforce 필드 타입 (Text, Picklist, Lookup ...)", SALESFORCE_RULES, SALESFORCE_ALIASES,
+                    False)),
     ("adf", ("Azure Data Factory interim 타입 (Int32, String ...)", ADF_RULES, ADF_ALIASES, False)),
 ])
 
@@ -1225,7 +1291,7 @@ def collect_rows(items) -> list:
 
 
 # 원천 시스템 (tools/build_langflow_component.py 가 시스템별 파일을 만들 때 채운다)
-SOURCE_KEY = "oracle"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo
+SOURCE_KEY = "oracle"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo / salesforce
 SOURCE_LABEL = "Oracle 10.2.0.5"      # 화면 표시용. 예) Oracle 11.2.0.4
 
 

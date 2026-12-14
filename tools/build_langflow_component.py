@@ -22,6 +22,7 @@ SYSTEMS = [
     ("DDL_VeevaVault.py", "veeva", "Veeva Vault", "VeevaVault"),
     ("DDL_Oracle_10_2_0_5.py", "oracle", "Oracle 10.2.0.5", "Oracle10205"),
     ("DDL_Oracle_11_2_0_4.py", "oracle", "Oracle 11.2.0.4", "Oracle11204"),
+    ("DDL_Oracle_12_2_0_1.py", "oracle", "Oracle 12.2.0.1", "Oracle12201"),
     ("DDL_MSSQL_2012.py", "mssql", "MS-SQL 2012", "MSSQL2012"),
     ("DDL_MSSQL_2017.py", "mssql", "MS-SQL 2017", "MSSQL2017"),
     ("DDL_MSSQL_2019.py", "mssql", "MS-SQL 2019", "MSSQL2019"),
@@ -29,6 +30,7 @@ SYSTEMS = [
     ("DDL_MySQL_8_4.py", "mysql", "MySQL 8.4", "MySQL84"),
     ("DDL_SAP_ABAP.py", "sap_abap", "SAP (ABAP 타입)", "SAPABAP"),
     ("DDL_Maximo.py", "maximo", "IBM Maximo", "Maximo"),
+    ("DDL_Salesforce.py", "salesforce", "Salesforce", "Salesforce"),
 ]
 
 HEADER = '''"""Iceberg DDL 생성기 · {label}  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
