@@ -113,7 +113,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
         BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
-                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp(6), src_sys_cd varchar"),
+                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
         BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
                   info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]

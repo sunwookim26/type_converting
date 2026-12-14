@@ -15,7 +15,7 @@ from langflow.schema.message import Message
 
 # 변환기(ddlconv/core.py)와 같은 값 — 생성 시 자동으로 넣음
 PRESTO_RESERVED = {'ALTER', 'AND', 'AS', 'BETWEEN', 'BY', 'CASE', 'CAST', 'CONSTRAINT', 'CREATE', 'CROSS', 'CUBE', 'CURRENT_DATE', 'CURRENT_TIME', 'CURRENT_TIMESTAMP', 'CURRENT_USER', 'DEALLOCATE', 'DELETE', 'DESCRIBE', 'DISTINCT', 'DROP', 'ELSE', 'END', 'ESCAPE', 'EXCEPT', 'EXECUTE', 'EXISTS', 'EXTRACT', 'FALSE', 'FOR', 'FROM', 'FULL', 'GROUP', 'GROUPING', 'HAVING', 'IN', 'INNER', 'INSERT', 'INTERSECT', 'INTO', 'IS', 'JOIN', 'LEFT', 'LIKE', 'LOCALTIME', 'LOCALTIMESTAMP', 'NATURAL', 'NORMALIZE', 'NOT', 'NULL', 'ON', 'OR', 'ORDER', 'OUTER', 'PREPARE', 'RECURSIVE', 'RIGHT', 'ROLLUP', 'SELECT', 'TABLE', 'THEN', 'TRUE', 'UESCAPE', 'UNION', 'UNNEST', 'USING', 'VALUES', 'WHEN', 'WHERE', 'WITH'}
-AUDIT_COLUMNS = [('btch_id', 'varchar', 'string'), ('base_dt', 'date', 'date'), ('ld_dtm', 'timestamp(6)', 'timestamp_ntz'), ('src_sys_cd', 'varchar', 'string')]
+AUDIT_COLUMNS = [('btch_id', 'varchar', 'string'), ('base_dt', 'date', 'date'), ('ld_dtm', 'timestamp', 'timestamp_ntz'), ('src_sys_cd', 'varchar', 'string')]
 
 # ===================================================================================
 # ddlconv checker: Iceberg(Presto) DDL 텍스트 점검
@@ -46,7 +46,7 @@ try:
     AUDIT_COLUMNS  # noqa: B018
 except NameError:
     AUDIT_COLUMNS = [("btch_id", "varchar", "string"), ("base_dt", "date", "date"),
-                     ("ld_dtm", "timestamp(6)", "timestamp_ntz"), ("src_sys_cd", "varchar", "string")]
+                     ("ld_dtm", "timestamp", "timestamp_ntz"), ("src_sys_cd", "varchar", "string")]
 
 _SIMPLE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -232,9 +232,8 @@ def check_type(t):
         return None
     m = re.match(r"^timestamp\s*\((\d+)\)(\s+with time zone)?$", tt)
     if m:
-        if int(m.group(1)) != 6:
-            return ERROR, f"{tt}: Iceberg timestamp 는 마이크로초(6) 기준"
-        return WARN, f"{tt}: Presto 버전에 따라 정밀도 표기를 받지 않을 수 있음 (오류 나면 timestamp)"
+        base = "timestamp" + (m.group(2) or "")
+        return WARN, f"{tt}: 정밀도 표기 없이 {base} 로 쓰는 것을 권장"
     m = re.match(r"^decimal\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$", tt)
     if m:
         p, s = int(m.group(1)), int(m.group(2) or 0)

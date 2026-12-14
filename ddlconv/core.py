@@ -990,7 +990,7 @@ SPARK_RESERVED = {
 AUDIT_COLUMNS = [
     ("btch_id", "varchar", "string"),          # 배치 ID
     ("base_dt", "date", "date"),               # 기준일
-    ("ld_dtm", "timestamp(6)", "timestamp_ntz"),  # 적재 일시
+    ("ld_dtm", "timestamp", "timestamp_ntz"),  # 적재 일시
     ("src_sys_cd", "varchar", "string"),       # 원천 시스템 코드
 ]
 

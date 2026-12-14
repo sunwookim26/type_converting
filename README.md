@@ -112,7 +112,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 |---|---|---|
 | `btch_id` | varchar | 배치 ID |
 | `base_dt` | date | 기준일 |
-| `ld_dtm` | timestamp(6) | 적재 일시 |
+| `ld_dtm` | timestamp | 적재 일시 |
 | `src_sys_cd` | varchar | 원천 시스템 코드 |
 
 - 원천 컬럼 이름이 이 중 하나와 같으면 매핑 리포트 `확인사항` 에 경고가 나옵니다 (DDL 에 같은 컬럼이 두 번 들어가므로 원천 컬럼명 변경 필요).
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS iceberg_data.raw.tb_order (
     order_dt timestamp,
     btch_id varchar,
     base_dt date,
-    ld_dtm timestamp(6),
+    ld_dtm timestamp,
     src_sys_cd varchar
 )
 WITH (
@@ -181,7 +181,7 @@ WITH (
 | | Iceberg 에 없는 타입 (`tinyint`, `smallint`, `char`, 모르는 타입), `decimal` 자릿수 1~38 범위 밖, scale > precision |
 | | 따옴표 없는 예약어(`order` 등)·특수문자 이름, PRIMARY KEY 같은 제약 조건, 괄호가 안 닫히는 등 구문 오류 |
 | **경고** | 공통 적재 컬럼(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)이 맨 뒤에 순서대로 없음 |
-| | `varchar(n)`(Iceberg 는 길이 없음), 자릿수 없는 `decimal`, `timestamp(6)` 표기 (같은 안내는 한 번만 표시) |
+| | `varchar(n)`(Iceberg 는 길이 없음), 자릿수 없는 `decimal`, `timestamp(n)` 처럼 정밀도를 붙인 표기 |
 | **참고** | `time`/`timestamp with time zone`(엔진 지원 확인), 한글·공백 이름, 카탈로그·스키마 생략, `IF NOT EXISTS`·`WITH (format)` 없음 |
 
 | 옵션 | 설명 |
@@ -193,13 +193,10 @@ WITH (
 점검 결과 예)
 
 ```
-❌ 테이블 3개 / 컬럼 15개 점검 · 오류 1 · 경고 1 · 참고 0
+❌ 테이블 3개 / 컬럼 15개 점검 · 오류 1 · 경고 0 · 참고 0
 
 [오류] 1건
 - iceberg_data.raw.t_a: 같은 이름의 테이블이 이미 있음 ('iceberg_data.raw.t_a') → IF NOT EXISTS 로 무시되거나 데이터가 섞임
-
-[경고] 1건
-- (모든 테이블).ld_dtm: timestamp(6): Presto 버전에 따라 정밀도 표기를 받지 않을 수 있음 (오류 나면 timestamp)
 ```
 
 ### 5. 코드가 업데이트되면

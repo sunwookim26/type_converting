@@ -174,7 +174,7 @@ class ConvertTest(unittest.TestCase):
         for ddl in res.iceberg_ddl:
             body = ddl.split("(\n", 1)[1].split("\n)\n", 1)[0].splitlines()
             self.assertEqual([ln.strip() for ln in body[-4:]],
-                             ["btch_id varchar,", "base_dt date,", "ld_dtm timestamp(6),", "src_sys_cd varchar"])
+                             ["btch_id varchar,", "base_dt date,", "ld_dtm timestamp,", "src_sys_cd varchar"])
         self.assertNotIn("btch_id", res.source_sql())                     # 원천 DDL 에는 넣지 않음
         off = convert_rows(sample_rows(), "mssql", Options(audit_columns=False))
         self.assertNotIn("btch_id", off.iceberg_sql())

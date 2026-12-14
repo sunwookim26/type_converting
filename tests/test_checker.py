@@ -56,7 +56,7 @@ class CheckerTest(unittest.TestCase):
     def test_type_rules(self):
         cases = {
             "tinyint": ck.ERROR, "smallint": ck.ERROR, "char(3)": ck.ERROR, "decimal(40,2)": ck.ERROR,
-            "decimal(5,6)": ck.ERROR, "timestamp(3)": ck.ERROR, "foo": ck.ERROR, "varchar(10)": ck.WARN,
+            "decimal(5,6)": ck.ERROR, "timestamp(3)": ck.WARN, "foo": ck.ERROR, "varchar(10)": ck.WARN,
             "timestamp(6)": ck.WARN, "decimal": ck.WARN, "time": ck.INFO, "timestamp with time zone": ck.INFO,
         }
         for t, level in cases.items():
@@ -90,18 +90,21 @@ CREATE TABLE broken (a int"""
 
     def test_audit_columns(self):
         ok = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int, btch_id varchar, base_dt date, "
+                      "ld_dtm timestamp, src_sys_cd varchar) WITH (format='PARQUET');")
+        self.assertEqual(ok.count(ck.WARN), 0)
+        p6 = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int, btch_id varchar, base_dt date, "
                       "ld_dtm timestamp(6), src_sys_cd varchar) WITH (format='PARQUET');")
-        self.assertEqual(ok.count(ck.WARN), 1)                          # timestamp(6) 안내 1건만
+        self.assertTrue(any("timestamp(6)" in m for _, _, m in msgs(p6, ck.WARN)))
         missing = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int) WITH (format='PARQUET');")
         self.assertTrue(any("공통 적재 컬럼 없음" in m for _, _, m in msgs(missing, ck.WARN)))
         self.assertEqual(ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int);", check_audit=False).count(ck.WARN), 0)
 
-    def test_timestamp6_notice_once_for_many_tables(self):
+    def test_converter_audit_columns_clean(self):
         ddl = convert_rows(rows(*[["S", f"T{i}", "A", "int", None, None, None, "N"] for i in range(5)]),
                            "mssql", Options(catalog="c", schema="raw")).iceberg_sql()
+        self.assertNotIn("timestamp(", ddl)
         r = ck.check(ddl)
-        self.assertEqual(r.count(ck.WARN), 1)
-        self.assertEqual(r.issues[0].table, "(모든 테이블)")
+        self.assertEqual(r.count(ck.ERROR) + r.count(ck.WARN), 0, r.report_text())
 
     def test_drop_error_tables(self):
         ddl = ("CREATE TABLE IF NOT EXISTS c.s.good (a int) WITH (format='PARQUET');\n"
@@ -150,7 +153,7 @@ class CheckerComponentTest(unittest.TestCase):
 
     def test_clean_ddl_passes(self):
         Message = self.mods["langflow.schema.message"].Message
-        ddl = ("CREATE TABLE IF NOT EXISTS c.s.t (a integer, btch_id varchar, base_dt date, ld_dtm timestamp(6), "
+        ddl = ("CREATE TABLE IF NOT EXISTS c.s.t (a integer, btch_id varchar, base_dt date, ld_dtm timestamp, "
                "src_sys_cd varchar) WITH (format = 'PARQUET');")
         chk = self.ns["DDL_Checker.py"]["IcebergDDLChecker"](ddl=Message(text=ddl), check_audit=True,
                                                              show_info=True, drop_error_tables=False)
