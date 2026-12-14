@@ -177,7 +177,7 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 | 공통 | 모든 문자형 → `varchar` (Iceberg 는 길이 제약 없음), `tinyint`/`smallint` → `integer`, decimal precision 38 초과 → 38 + 경고, 매핑 없는 타입 → `varchar` + 경고 |
 | Oracle 10.2.0.5 / 11.2.0.4 | `NUMBER(p,s)` → `decimal(p,s)`, 자릿수 없는 `NUMBER` → `decimal(38,10)` + 경고, `DATE` → `timestamp`(시분초 포함), `CLOB` → `varchar`, `BLOB`/`RAW` → `varbinary` |
 | MS-SQL 2012 / 2017 / 2019 | `bit` → `boolean`, `money` → `decimal(19,4)`, `datetime2(7)` → `timestamp` + 소수초 절삭 경고, `datetimeoffset` → `timestamp with time zone`, `timestamp`(rowversion) → `varbinary`, `uniqueidentifier` → `varchar` |
-| IBM DB2 | 자릿수 없는 `DECIMAL` → `decimal(5,0)`, `DECFLOAT` → `double` + 경고, `GRAPHIC`/`VARGRAPHIC` → `varchar`, `CHAR FOR BIT DATA` → `varbinary` |
+| IBM DB2 | `DATE` → `date`, `TIMESTAMP` → `timestamp`, 자릿수 없는 `DECIMAL` → `decimal(5,0)`, `DECFLOAT` → `double` + 경고, `GRAPHIC`/`VARGRAPHIC` → `varchar`, `CHAR FOR BIT DATA` → `varbinary`. z/OS 카탈로그 표기(`TIMESTMP`, `TIMESTZ`, `VARG`, `LONGVAR`, `VARBIN`)와 ADF·SQL Server 표기(`DATETIME`, `DATETIME2`, `NVARCHAR` 등)도 인식 |
 | MySQL 8.4 | `int unsigned` → `bigint`, `bigint unsigned` → `decimal(20,0)`, `tinyint(1)` → `integer` + boolean 검토 경고, `json`/`enum`/`set` → `varchar` |
 | Veeva Vault | `String`/`Picklist`/`Object` → `varchar`, 자릿수 있는 `Number` → `decimal`, 자릿수 없으면 `double` + 경고, `DateTime` → `timestamp with time zone`(UTC) |
 | SAP (ABAP 타입) | `CHAR`/`UNIT`/`CUKY`/`CLNT`/`LANG` → `varchar`, `NUMC` → `varchar`(앞자리 0 보존), `DATS`/`TIMS` → `varchar`(`00000000` 같은 값 때문에), `DEC`/`CURR`/`QUAN` → `decimal(Max Length, Scale)`, `INT1`/`INT2`/`INT4` → `integer`, `INT8` → `bigint`, `FLTP` → `double`. 원천 DDL 은 참고용 |

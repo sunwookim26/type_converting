@@ -81,6 +81,15 @@ class TypeTest(unittest.TestCase):
         self.assertEqual(presto("adf", "Int32"), "integer")
         self.assertEqual(presto("sqlserver", "int"), "integer")       # 원천 별칭
 
+    def test_db2_catalog_and_adf_type_names(self):
+        self.assertEqual(presto("db2", "TIMESTMP"), "timestamp")              # z/OS 카탈로그 표기
+        self.assertEqual(presto("db2", "TIMESTZ"), "timestamp with time zone")
+        self.assertEqual(presto("db2", "VARG", 100), "varchar")
+        self.assertEqual(presto("db2", "DATETIME"), "timestamp")              # ADF/SQL Server 표기
+        self.assertEqual(presto("db2", "datetime2"), "timestamp")
+        self.assertEqual(presto("db2", "NVARCHAR", 50), "varchar")
+        self.assertEqual(presto("db2", "DATE"), "date")
+
     def test_decimal_over_38(self):
         c = canon("oracle", "NUMBER", 40, 4)
         self.assertEqual((c.precision, c.scale), (38, 2))
