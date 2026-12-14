@@ -998,7 +998,7 @@ AUDIT_COLUMNS = [
 class Options:
     def __init__(self, catalog=None, schema=None, table_prefix="", lowercase=True, sanitize=False,
                  if_not_exists=True, file_format="PARQUET", table_properties=None,
-                 comment_source_type=False, time_as="time", tz_as="timestamp with time zone",
+                 comment_source_type=True, time_as="time", tz_as="timestamp with time zone",
                  audit_columns=True):
         self.catalog = catalog or None
         self.schema = schema or None
@@ -1074,7 +1074,7 @@ def _presto_prop(v) -> str:
 
 
 def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
-                         target: str = "presto") -> Tuple[str, List[Tuple[str, List[str]]]]:
+                         target: str = "presto", source: str = "") -> Tuple[str, List[Tuple[str, List[str]]]]:
     if target == "spark":
         oq, reserved, type_fn = "`", SPARK_RESERVED, spark_type
     else:
@@ -1090,7 +1090,8 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
         t, w = type_fn(canon, opt)
         line = f"    {q(target_name(col.name, opt))} {t}"
         if opt.comment_source_type:
-            line += f" COMMENT {sql_str('src: ' + col.source_type)}"
+            src_t = render_source_type(col, canon, source) if source else col.source_type.strip()
+            line += f" COMMENT {sql_str('src: ' + src_t)}"
         col_lines.append(line)
         per_col.append((t, w))
     for name, presto_t, spark_t in opt.audit_columns:          # 공통 적재 컬럼은 항상 맨 뒤
@@ -1175,7 +1176,7 @@ def convert_tables(tables: List[Table], source: str, opt: Optional[Options] = No
     for table in tables:
         canons = [to_canonical(c, source) for c in table.columns]
         res.source_ddl.append(render_source_table(table, canons, source))
-        sql, per_col = render_iceberg_table(table, canons, opt, target)
+        sql, per_col = render_iceberg_table(table, canons, opt, target, source)
         res.iceberg_ddl.append(sql)
         tgt_table = target_name(opt.table_prefix + table.name, opt)
         seen = {}

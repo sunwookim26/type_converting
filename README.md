@@ -102,7 +102,8 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | (고급) 대상 테이블 | 콤마 구분, 비우면 전체 |
 | (고급) 빈 Table 은 윗 행 이어쓰기 | 병합 셀 엑셀용 (기본 꺼짐) |
 | (고급) 공통 적재 컬럼 추가 | Iceberg DDL 맨 뒤에 아래 4개 추가 (기본 켜짐) |
-| (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS / COMMENT 에 원천 타입 | |
+| (고급) 컬럼 COMMENT 에 원천 타입 | 기본 켜짐. 원천 DDL 과 같은 표기로 `COMMENT 'src: ALN(100)'` 처럼 넣음 (예: `YORN` → `integer` 라도 원래 예/아니요 값인 걸 알 수 있음, 공통 적재 컬럼에는 안 붙음) |
+| (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS | |
 
 ### 공통 적재 컬럼
 
@@ -137,10 +138,10 @@ CREATE TABLE dbo.TB_ORDER (
 ```sql
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
 CREATE TABLE IF NOT EXISTS iceberg_data.raw.tb_order (
-    order_id bigint,
-    order_no varchar,
-    amt decimal(18,2),
-    order_dt timestamp,
+    order_id bigint COMMENT 'src: BIGINT',
+    order_no varchar COMMENT 'src: VARCHAR(20)',
+    amt decimal(18,2) COMMENT 'src: DECIMAL(18,2)',
+    order_dt timestamp COMMENT 'src: DATETIME2(7)',
     btch_id varchar,
     base_dt date,
     ld_dtm timestamp,

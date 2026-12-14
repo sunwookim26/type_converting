@@ -53,7 +53,8 @@ def main(argv=None):
     p.add_argument("--sanitize", action="store_true")
     p.add_argument("--format", dest="file_format", default="PARQUET")
     p.add_argument("--prop", action="append", default=[], metavar="KEY=VALUE")
-    p.add_argument("--comment-source-type", action="store_true")
+    p.add_argument("--no-comment-source-type", dest="comment_source_type", action="store_false",
+                   help="컬럼 COMMENT 에 원천 타입을 넣지 않음 (기본: 넣음)")
     p.add_argument("--time-as", choices=["time", "varchar"], default="time")
     p.add_argument("--tz-as", choices=["timestamp with time zone", "timestamp"], default="timestamp with time zone")
     p.add_argument("--no-if-not-exists", action="store_true")

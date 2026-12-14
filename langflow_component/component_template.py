@@ -103,7 +103,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         BoolInput(name="lowercase", display_name="이름 소문자 변환", value=True, advanced=True),
         BoolInput(name="sanitize", display_name="이름 정리(특수문자 → _)", value=False, advanced=True),
         BoolInput(name="if_not_exists", display_name="IF NOT EXISTS", value=True, advanced=True),
-        BoolInput(name="comment_source_type", display_name="컬럼 COMMENT 에 원천 타입", value=False,
+        BoolInput(name="comment_source_type", display_name="컬럼 COMMENT 에 원천 타입", value=True,
                   advanced=True),
         MessageTextInput(name="file_format", display_name="파일 포맷", value="PARQUET", advanced=True),
         MultilineInput(name="table_properties", display_name="추가 테이블 속성", value="", advanced=True,
