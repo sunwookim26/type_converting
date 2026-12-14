@@ -265,6 +265,7 @@ SYSTEM_FILES = {
     "DDL_VeevaVault.py": "veeva", "DDL_Oracle_10_2_0_5.py": "oracle", "DDL_Oracle_11_2_0_4.py": "oracle",
     "DDL_MSSQL_2012.py": "mssql", "DDL_MSSQL_2017.py": "mssql", "DDL_MSSQL_2019.py": "mssql",
     "DDL_IBM_DB2.py": "db2", "DDL_MySQL_8_4.py": "mysql", "DDL_SAP_ABAP.py": "sap_abap",
+    "DDL_Maximo.py": "maximo",
 }
 # 시스템별 최소 샘플: (타입, Max Length, Precision, Scale) → 기대하는 Iceberg 타입
 SYSTEM_SAMPLES = {
@@ -282,6 +283,12 @@ SYSTEM_SAMPLES = {
     "sap_abap": [("CHAR", 10, None, None, "varchar"), ("CURR", 13, None, 2, "decimal(13,2)"),
                  ("QUAN", 13, None, 3, "decimal(13,3)"), ("UNIT", 3, None, None, "varchar"),
                  ("DATS", 8, None, None, "varchar"), ("INT4", 10, None, None, "integer")],
+    # Maximo: 자릿수가 Max Length(LENGTH), 소수 자릿수가 Scale
+    "maximo": [("UPPER", 25, None, None, "varchar"), ("ALN", 100, None, None, "varchar"),
+               ("DATETIME", None, None, None, "timestamp"), ("AMOUNT", 10, None, 2, "decimal(10,2)"),
+               ("DECIMAL", 15, None, 3, "decimal(15,3)"), ("YORN", 1, None, None, "integer"),
+               ("DURATION", 8, None, 2, "double"), ("DATE", None, None, None, "date"),
+               ("INTEGER", 12, None, None, "integer"), ("CRYPTO", 50, None, None, "varbinary")],
 }
 
 

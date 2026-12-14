@@ -559,6 +559,40 @@ VEEVA_RULES = {
 VEEVA_ALIASES = {"YES/NO": "YESNO", "YES_NO": "YESNO", "LONG TEXT": "LONGTEXT",
                  "RICH TEXT": "RICHTEXT", "DATE TIME": "DATETIME"}
 
+def decimal_len(default_p: Optional[int] = None, default_s: Optional[int] = None) -> Rule:
+    """솔루션 메타처럼 자릿수가 Precision 대신 Max Length 에 들어오는 소수형용."""
+    def _r(ctx):
+        p = ctx.p if ctx.p else ctx.length
+        return decimal(default_p, default_s)(Ctx(ctx.base, ctx.raw, p, ctx.s, ctx.is_max, ctx.length))
+    return _r
+
+
+# IBM Maximo 속성 타입 (MAXATTRIBUTE.MAXTYPE). 길이·자릿수는 Max Length(LENGTH), 소수 자릿수는 Scale(SCALE)
+MAXIMO_RULES = {
+    "ALN": string(),
+    "UPPER": string(note="UPPER: Maximo 가 대문자로 저장하는 문자열"),
+    "LOWER": string(note="LOWER: Maximo 가 소문자로 저장하는 문자열"),
+    "LONGALN": string(),
+    "GL": string(note="GL: 총계정원장 계정 문자열 (구분자 포함)"),
+    "CLOB": string(),
+    "DATE": simple(DATE),
+    "DATETIME": simple(TIMESTAMP),
+    "TIME": simple(TIME),
+    "INTEGER": simple(INT),
+    "SMALLINT": simple(SMALLINT),
+    "BIGINT": simple(BIGINT),
+    "DECIMAL": decimal_len(),
+    "AMOUNT": decimal_len(default_p=10, default_s=2),
+    "FLOAT": simple(DOUBLE),
+    "DURATION": simple(DOUBLE, note="DURATION: 시간 단위 소수로 저장 (1.5 = 1시간 30분)"),
+    "YORN": simple(SMALLINT, note="YORN: 1 = 예, 0 = 아니요 (DB 에 숫자로 저장)"),
+    "BLOB": binary(),
+    "CRYPTO": binary(note="CRYPTO: Maximo 암호화 값 (복호화 불가 상태로 적재)"),
+    "CRYPTOX": binary(note="CRYPTOX: 단방향 암호화 값"),
+}
+MAXIMO_ALIASES = {"YN": "YORN", "NUMERIC": "DECIMAL", "INT": "INTEGER"}
+
+
 # 원천 이름 → (설명, 규칙, 별칭, 원천 DDL 실행 가능 여부)
 SOURCES = OrderedDict([
     ("mssql", ("MS SQL Server 2012~2019", MSSQL_RULES, MSSQL_ALIASES, True)),
@@ -567,6 +601,7 @@ SOURCES = OrderedDict([
     ("mysql", ("MySQL 5.7/8.x, MariaDB", MYSQL_RULES, MYSQL_ALIASES, True)),
     ("sap_abap", ("SAP ABAP Dictionary (CHAR, NUMC, DATS, CURR ...)", SAP_ABAP_RULES, SAP_ABAP_ALIASES, False)),
     ("veeva", ("Veeva Vault 필드 타입", VEEVA_RULES, VEEVA_ALIASES, False)),
+    ("maximo", ("IBM Maximo 속성 타입 (ALN, UPPER, YORN, AMOUNT ...)", MAXIMO_RULES, MAXIMO_ALIASES, False)),
     ("adf", ("Azure Data Factory interim 타입 (Int32, String ...)", ADF_RULES, ADF_ALIASES, False)),
 ])
 
@@ -1190,7 +1225,7 @@ def collect_rows(items) -> list:
 
 
 # 원천 시스템 (tools/build_langflow_component.py 가 시스템별 파일을 만들 때 채운다)
-SOURCE_KEY = "mssql"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap
+SOURCE_KEY = "mssql"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo
 SOURCE_LABEL = "MS-SQL 2017"      # 화면 표시용. 예) Oracle 11.2.0.4
 
 
