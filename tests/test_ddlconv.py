@@ -169,6 +169,20 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(len(excluded), 6)          # 컬럼 1 + TB_EMPTY 컬럼 2 + 테이블 1 + 행 2
         self.assertIn("제외: 테이블 1개", res.summary())
 
+    def test_audit_columns(self):
+        res = convert_rows(sample_rows(), "mssql", Options(catalog="iceberg_data", schema="raw"))
+        for ddl in res.iceberg_ddl:
+            body = ddl.split("(\n", 1)[1].split("\n)\n", 1)[0].splitlines()
+            self.assertEqual([ln.strip() for ln in body[-4:]],
+                             ["btch_id varchar,", "base_dt date,", "ld_dtm timestamp(6),", "src_sys_cd varchar"])
+        self.assertNotIn("btch_id", res.source_sql())                     # 원천 DDL 에는 넣지 않음
+        off = convert_rows(sample_rows(), "mssql", Options(audit_columns=False))
+        self.assertNotIn("btch_id", off.iceberg_sql())
+        spark = convert_rows(sample_rows(), "mssql", Options(), target="spark")
+        self.assertIn("ld_dtm timestamp_ntz", spark.iceberg_sql())
+        clash = convert_rows([{"Table": "T", "Column": "BASE_DT", "Data Type": "date"}], "mssql")
+        self.assertIn("공통 적재 컬럼", clash.report[0]["확인사항"])
+
     def test_spark_ddl(self):
         res = convert_rows(sample_rows(), "mssql", Options(schema="landing"), target="spark")
         self.assertIn("USING iceberg", res.iceberg_ddl[0])

@@ -902,10 +902,20 @@ SPARK_RESERVED = {
 }
 
 
+# Iceberg DDL 맨 뒤에 붙는 공통 적재 컬럼: (이름, Presto 타입, Spark 타입)
+AUDIT_COLUMNS = [
+    ("btch_id", "varchar", "string"),          # 배치 ID
+    ("base_dt", "date", "date"),               # 기준일
+    ("ld_dtm", "timestamp(6)", "timestamp_ntz"),  # 적재 일시
+    ("src_sys_cd", "varchar", "string"),       # 원천 시스템 코드
+]
+
+
 class Options:
     def __init__(self, catalog=None, schema=None, table_prefix="", lowercase=True, sanitize=False,
                  if_not_exists=True, file_format="PARQUET", table_properties=None,
-                 comment_source_type=False, time_as="time", tz_as="timestamp with time zone"):
+                 comment_source_type=False, time_as="time", tz_as="timestamp with time zone",
+                 audit_columns=True):
         self.catalog = catalog or None
         self.schema = schema or None
         self.table_prefix = table_prefix or ""
@@ -917,6 +927,7 @@ class Options:
         self.comment_source_type = comment_source_type
         self.time_as = time_as or "time"                          # time | varchar
         self.tz_as = tz_as or "timestamp with time zone"          # timestamp with time zone | timestamp
+        self.audit_columns = list(AUDIT_COLUMNS) if audit_columns is True else list(audit_columns or [])
 
 
 def target_name(name: str, opt: Options) -> str:
@@ -998,6 +1009,8 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
             line += f" COMMENT {sql_str('src: ' + col.source_type)}"
         col_lines.append(line)
         per_col.append((t, w))
+    for name, presto_t, spark_t in opt.audit_columns:          # 공통 적재 컬럼은 항상 맨 뒤
+        col_lines.append(f"    {q(name)} {spark_t if target == 'spark' else presto_t}")
     ine = "IF NOT EXISTS " if opt.if_not_exists else ""
     pk_names = [target_name(c.name, opt) for c in table.pk_columns]
 
@@ -1089,6 +1102,8 @@ def convert_tables(tables: List[Table], source: str, opt: Optional[Options] = No
                 warns.append("컬럼명에 특수문자/한글 포함 → 따옴표로 감쌈 (이름 정리 옵션으로 _ 치환 가능)")
             if tcol in seen:
                 warns.append(f"변환 후 컬럼명 중복: '{tcol}' (원천 '{seen[tcol]}' 와 충돌)")
+            if tcol in [a[0] for a in opt.audit_columns]:
+                warns.append(f"공통 적재 컬럼 '{tcol}' 과 이름이 같음 → DDL 에 중복 컬럼, 원천 컬럼명 변경 필요")
             seen[tcol] = col.name
             res.report.append(OrderedDict([
                 ("테이블명", table.name), ("컬럼명", col.name), ("원본행", col.row_no or ""),
@@ -1221,6 +1236,8 @@ class SourceToIcebergDDLMSSQL2019(Component):
                        info='헤더 이름이 다를 때. 예) {"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE"}'),
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
+        BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
+                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp(6), src_sys_cd varchar"),
         BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
                   info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]
@@ -1251,6 +1268,7 @@ class SourceToIcebergDDLMSSQL2019(Component):
             comment_source_type=bool(self.comment_source_type),
             time_as=self.time_as,
             tz_as=self.tz_as,
+            audit_columns=bool(getattr(self, "audit_columns", True)),
         )
         result = convert_rows(rows, resolve_source(SOURCE_KEY), opt, self.target_engine or "presto",
                               header_overrides=header_overrides, only_tables=only,

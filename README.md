@@ -23,7 +23,7 @@
 Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 받아
 
 1. **원천 기준 DDL** (원천 DBMS 문법)
-2. **Apache Iceberg DDL** (watsonx.data Presto 기준)
+2. **Apache Iceberg DDL** (watsonx.data Presto 기준, 맨 뒤에 공통 적재 컬럼 4개 추가)
 3. **매핑 리포트** (컬럼별 변환 결과, 확인사항, 제외 내역)
 
 를 만듭니다.
@@ -91,7 +91,22 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | (고급) 헤더 매핑(JSON) | 예) `{"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE", "length": "LEN"}` |
 | (고급) 대상 테이블 | 콤마 구분, 비우면 전체 |
 | (고급) 빈 Table 은 윗 행 이어쓰기 | 병합 셀 엑셀용 (기본 꺼짐) |
+| (고급) 공통 적재 컬럼 추가 | Iceberg DDL 맨 뒤에 아래 4개 추가 (기본 켜짐) |
 | (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS / COMMENT 에 원천 타입 | |
+
+### 공통 적재 컬럼
+
+모든 **Iceberg DDL** 의 맨 뒤에 아래 컬럼이 붙습니다. 원천 테이블에는 없는 컬럼이므로 **원천 DDL 에는 넣지 않습니다.**
+
+| 컬럼 | 타입 | 내용 |
+|---|---|---|
+| `btch_id` | varchar | 배치 ID |
+| `base_dt` | date | 기준일 |
+| `ld_dtm` | timestamp(6) | 적재 일시 |
+| `src_sys_cd` | varchar | 원천 시스템 코드 |
+
+- 원천 컬럼 이름이 이 중 하나와 같으면 매핑 리포트 `확인사항` 에 경고가 나옵니다 (DDL 에 같은 컬럼이 두 번 들어가므로 원천 컬럼명 변경 필요).
+- 컬럼을 바꾸려면 `ddlconv/core.py` 의 `AUDIT_COLUMNS` 만 고치고 파일을 다시 생성하면 됩니다.
 
 ### 4. 결과 예 (MS-SQL, 위 엑셀, 카탈로그 `iceberg_data`, 스키마 `raw`)
 
@@ -115,7 +130,11 @@ CREATE TABLE IF NOT EXISTS iceberg_data.raw.tb_order (
     order_id bigint,
     order_no varchar,
     amt decimal(18,2),
-    order_dt timestamp
+    order_dt timestamp,
+    btch_id varchar,
+    base_dt date,
+    ld_dtm timestamp(6),
+    src_sys_cd varchar
 )
 WITH (
     format = 'PARQUET'

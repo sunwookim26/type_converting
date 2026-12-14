@@ -112,6 +112,8 @@ class SourceToIcebergDDL__SUFFIX__(Component):
                        info='헤더 이름이 다를 때. 예) {"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE"}'),
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
+        BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
+                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp(6), src_sys_cd varchar"),
         BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
                   info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]
@@ -142,6 +144,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
             comment_source_type=bool(self.comment_source_type),
             time_as=self.time_as,
             tz_as=self.tz_as,
+            audit_columns=bool(getattr(self, "audit_columns", True)),
         )
         result = convert_rows(rows, resolve_source(SOURCE_KEY), opt, self.target_engine or "presto",
                               header_overrides=header_overrides, only_tables=only,
