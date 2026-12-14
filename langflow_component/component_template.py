@@ -84,7 +84,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
             input_types=["DataFrame", "Data", "Message"],
             is_list=True,
             required=True,
-            info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N)",
+            info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)",
         ),
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data 의 Iceberg 카탈로그 이름 (비우면 생략)"),

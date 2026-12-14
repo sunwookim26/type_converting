@@ -48,13 +48,13 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 
 1행이 헤더이고, 한 행 = 한 컬럼입니다.
 
-| Schema | Table | Column | Data Type | Max Length | Precision | Scale | PK(Y/N) |
-|---|---|---|---|---|---|---|---|
-| dbo | TB_ORDER | ORDER_ID | bigint | | 19 | 0 | Y |
-| dbo | TB_ORDER | ORDER_NO | varchar | 20 | | | Y |
-| dbo | TB_ORDER | AMT | decimal | | 18 | 2 | N |
-| dbo | TB_ORDER | ORDER_DT | datetime2 | | 27 | 7 | N |
-| dbo | TB_ORDER | ETC | | | | | N |
+| Schema | Table | Column | Data Type | Max Length | Precision | Scale | PK(Y/N) | Nullable(Y/N) |
+|---|---|---|---|---|---|---|---|---|
+| dbo | TB_ORDER | ORDER_ID | bigint | | 19 | 0 | Y | N |
+| dbo | TB_ORDER | ORDER_NO | varchar | 20 | | | Y | N |
+| dbo | TB_ORDER | AMT | decimal | | 18 | 2 | N | Y |
+| dbo | TB_ORDER | ORDER_DT | datetime2 | | 27 | 7 | N | Y |
+| dbo | TB_ORDER | ETC | | | | | N | Y |
 
 | 헤더 | 필수 | 쓰임 |
 |---|---|---|
@@ -66,8 +66,10 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | Precision | | 숫자 전체 자릿수. 날짜형은 소수초 자릿수 (아래 참고) |
 | Scale | | 숫자 소수 자릿수 |
 | PK(Y/N) | | `Y` 면 PK (원천 DDL 에 PRIMARY KEY, Iceberg DDL 엔 주석) |
+| Nullable(Y/N) | | `N` 이면 원천 DDL 에 `NOT NULL` (PK 컬럼은 항상 NOT NULL). Iceberg DDL 에는 반영 안 함 |
 
 - 헤더 이름은 대소문자·공백을 구분하지 않습니다 (`Data Type` = `data type` = `DATA_TYPE`).
+  Table / Column / Data Type 은 영문 헤더만 인식합니다 (`테이블명`, `컬럼명`, `데이터타입` 등 한글 헤더는 인식하지 않음).
 - **Table, Column, Data Type 헤더 자체가 없으면** 오류가 납니다. 헤더 이름이 다르면 고급 옵션 "헤더 매핑(JSON)" 으로 지정하세요.
 - 타입에 `varchar(100)`, `NUMBER(10,2)` 처럼 괄호가 붙어 있으면 Max Length / Precision / Scale 보다 그걸 우선합니다.
 - Max Length 가 비어 있으면 문자형은 Precision 을 길이로 씁니다.

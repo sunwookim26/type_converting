@@ -1,7 +1,7 @@
 """Iceberg DDL 생성기 · MySQL 8.4  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
 
 사용법: Langflow 에서 Custom Component 를 추가하고 Code 창 내용을 지운 뒤 이 파일 내용을 통째로 붙여 넣는다.
-입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N))
+입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N))
 출력  : 원천 DDL(텍스트), Iceberg DDL(텍스트), 매핑 리포트(표)
 
 수정은 ddlconv/core.py, langflow_component/component_template.py 에서 하고
@@ -594,18 +594,17 @@ def to_canonical(col: Column, source: str) -> Canonical:
 # -----------------------------------------------------------------------------------
 # 논리 필드 → 헤더 후보 (공백/대소문자/밑줄/하이픈 무시)
 HEADER_ALIASES = OrderedDict([
-    # 기본 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N)
+    # 기본 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)
     ("schema", ["Schema", "스키마", "스키마명", "schema_name", "owner", "table_schema"]),
-    ("table", ["Table", "테이블명", "테이블", "table_name", "tablename", "tbl_name"]),
-    ("column", ["Column", "컬럼명", "컬럼", "칼럼명", "column_name", "columnname", "col_name"]),
-    ("type", ["Data Type", "데이터타입", "타입", "type", "data_type", "column_type"]),
-    ("length", ["Max Length", "max_length", "길이", "length", "data_length", "char_length",
+    ("table", ["Table", "table_name", "tablename", "tbl_name"]),
+    ("column", ["Column", "column_name", "columnname", "col_name"]),
+    ("type", ["Data Type", "type", "data_type", "column_type"]),
+    ("length", ["Max Length", "max_length", "length", "data_length", "char_length",
                 "character_maximum_length"]),
     ("precision", ["Precision", "정밀도", "자릿수", "data_precision", "numeric_precision"]),
     ("scale", ["Scale", "소수점", "소수자릿수", "data_scale", "numeric_scale"]),
     ("pk", ["PK(Y/N)", "pk여부", "pk", "pk_yn", "primary_key", "is_pk", "기본키"]),
-    ("nullable", ["null여부", "nullable", "null_yn", "is_nullable", "null허용"]),
-    ("comment", ["컬럼설명", "설명", "comment", "description", "컬럼한글명", "논리명"]),
+    ("nullable", ["Nullable(Y/N)", "null여부", "nullable", "null_yn", "is_nullable", "null허용"]),
 ])
 REQUIRED_FIELDS = ("table", "column", "type")
 
@@ -726,7 +725,6 @@ def rows_to_tables_ex(rows: List[dict], header_overrides: Optional[Dict[str, str
             is_pk=bool(_truthy(get(row, "pk"))),
             is_max=is_max,
             nullable=_truthy(get(row, "nullable")),
-            comment=None if get(row, "comment") is None else str(get(row, "comment")),
             row_no=row_no,
         ))
     result = []
@@ -1188,7 +1186,7 @@ class SourceToIcebergDDLMySQL84(Component):
             input_types=["DataFrame", "Data", "Message"],
             is_list=True,
             required=True,
-            info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N)",
+            info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)",
         ),
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data 의 Iceberg 카탈로그 이름 (비우면 생략)"),

@@ -114,6 +114,15 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual((t.schema, c.length, c.is_pk), ("S", 30, True))
         self.assertEqual(core.to_canonical(c, "oracle").length, 30)
 
+    def test_nullable_header_and_removed_aliases(self):
+        rows = [{"Table": "T", "Column": "A", "Data Type": "int", "Nullable(Y/N)": "N"},
+                {"Table": "T", "Column": "B", "Data Type": "int", "Nullable(Y/N)": "Y"}]
+        src = convert_rows(rows, "mssql").source_sql()
+        self.assertIn("A INT NOT NULL", src)
+        self.assertIn("    B INT\n", src)
+        with self.assertRaises(ValueError):                 # 한글 헤더(테이블명/컬럼명/데이터타입)는 인식하지 않음
+            rows_to_tables([{"테이블명": "T", "컬럼명": "A", "데이터타입": "int"}])
+
     def test_required_headers(self):
         with self.assertRaises(ValueError):
             rows_to_tables([{"Schema": "S", "Table": "T", "Column": "A"}])     # Data Type 헤더 없음

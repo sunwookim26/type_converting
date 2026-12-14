@@ -32,7 +32,7 @@ SYSTEMS = [
 HEADER = '''"""Iceberg DDL 생성기 · {label}  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
 
 사용법: Langflow 에서 Custom Component 를 추가하고 Code 창 내용을 지운 뒤 이 파일 내용을 통째로 붙여 넣는다.
-입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N))
+입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N))
 출력  : 원천 DDL(텍스트), Iceberg DDL(텍스트), 매핑 리포트(표)
 
 수정은 ddlconv/core.py, langflow_component/component_template.py 에서 하고
