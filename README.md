@@ -23,6 +23,9 @@
 >
 > 기준과 예외(엑셀이 DB 타입으로 적힌 경우 등)는 [`SOURCE_SYSTEMS.md`](SOURCE_SYSTEMS.md) 에 정리되어 있습니다.
 >
+> **DDL 점검**: [`DDL_Checker.py`](langflow_component/DDL_Checker.py) 를 Custom Component 로 하나 더 추가해서
+> 변환 컴포넌트의 **Iceberg DDL** 출력 뒤에 연결하세요 (모든 시스템 공통, [사용법](#6-ddl-점검-컴포넌트)).
+>
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
 > 원천 시스템은 파일마다 고정되어 있어서 따로 고를 필요가 없습니다. 별도 설치도 필요 없습니다.
 > 원천 DDL / Iceberg DDL 은 **텍스트(Message)** 로 출력됩니다.
@@ -161,6 +164,44 @@ WITH (
 
 `확인사항` 이 있는 컬럼은 꼭 검토하세요 (정밀도 손실, 매핑 없는 타입 등).
 
+### 6. DDL 점검 컴포넌트
+
+```
+[File] ──▶ [Iceberg DDL · <원천 시스템>] ──(Iceberg DDL)──▶ [Iceberg DDL 점검] ──▶ 점검 결과 (텍스트)
+                                                                              ├─▶ 점검 표 (표)
+                                                                              └─▶ DDL (텍스트)
+```
+
+변환 결과를 실행하기 전에 문제를 잡아냅니다. 손으로 고친 DDL 을 넣어도 됩니다.
+
+| 수준 | 점검 내용 |
+|---|---|
+| **오류** | 같은 이름의 테이블이 두 번 나옴 (다른 스키마의 같은 테이블명, 대소문자만 다른 테이블명) |
+| | 한 테이블 안에 같은 컬럼명 (대소문자만 다른 컬럼, 공통 적재 컬럼과 겹치는 원천 컬럼) |
+| | Iceberg 에 없는 타입 (`tinyint`, `smallint`, `char`, 모르는 타입), `decimal` 자릿수 1~38 범위 밖, scale > precision |
+| | 따옴표 없는 예약어(`order` 등)·특수문자 이름, PRIMARY KEY 같은 제약 조건, 괄호가 안 닫히는 등 구문 오류 |
+| **경고** | 공통 적재 컬럼(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)이 맨 뒤에 순서대로 없음 |
+| | `varchar(n)`(Iceberg 는 길이 없음), 자릿수 없는 `decimal`, `timestamp(6)` 표기 (같은 안내는 한 번만 표시) |
+| **참고** | `time`/`timestamp with time zone`(엔진 지원 확인), 한글·공백 이름, 카탈로그·스키마 생략, `IF NOT EXISTS`·`WITH (format)` 없음 |
+
+| 옵션 | 설명 |
+|---|---|
+| 공통 적재 컬럼 확인 | 기본 켜짐 |
+| (고급) 참고 항목도 표시 | 기본 켜짐 |
+| (고급) 오류 있는 테이블은 DDL 출력에서 제외 | 켜면 `DDL` 출력에 오류 없는 테이블만 남음 (실행용으로 바로 쓸 때) |
+
+점검 결과 예)
+
+```
+❌ 테이블 3개 / 컬럼 15개 점검 · 오류 1 · 경고 1 · 참고 0
+
+[오류] 1건
+- iceberg_data.raw.t_a: 같은 이름의 테이블이 이미 있음 ('iceberg_data.raw.t_a') → IF NOT EXISTS 로 무시되거나 데이터가 섞임
+
+[경고] 1건
+- (모든 테이블).ld_dtm: timestamp(6): Presto 버전에 따라 정밀도 표기를 받지 않을 수 있음 (오류 나면 timestamp)
+```
+
 ### 5. 코드가 업데이트되면
 
 GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다시 붙여 넣고 저장합니다.
@@ -200,7 +241,9 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 
 | 경로 | 내용 |
 |---|---|
-| `langflow_component/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별, 자동 생성) |
+| `langflow_component/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별 변환 + `DDL_Checker.py` 점검, 자동 생성) |
+| `ddlconv/checker.py` | DDL 점검 로직 |
+| `langflow_component/checker_template.py` | 점검 컴포넌트 클래스 |
 | `ddlconv/core.py` | 변환 로직 전체 (헤더 인식, 제외 규칙, 타입 매핑 `*_RULES`) |
 | `langflow_component/component_template.py` | Langflow 컴포넌트 클래스 (입력/출력 정의) |
 | `tools/build_langflow_component.py` | 위 두 파일 + 시스템 목록(`SYSTEMS`)으로 `DDL_*.py` 생성 |
