@@ -142,7 +142,7 @@ class CheckerComponentTest(unittest.TestCase):
             only_tables="", fill_down_table=False, audit_columns=True)
         msg = conv.build_iceberg_ddl()                                   # Message
         Checker = self.ns["DDL_Checker.py"]["IcebergDDLChecker"]
-        chk = Checker(ddl=[msg], check_audit=True, show_info=True, drop_error_tables=True)
+        chk = Checker(ddl=msg.text, check_audit=True, show_info=True, drop_error_tables=True)
         report = chk.build_report().text
         self.assertTrue(report.startswith("❌"), report)
         self.assertIn("같은 이름의 테이블", report)

@@ -4,7 +4,7 @@
 `python tools/build_langflow_component.py` 로 생성되는 `langflow_component/DDL_Checker.py`.
 """
 from langflow.custom import Component
-from langflow.io import BoolInput, HandleInput, Output
+from langflow.io import BoolInput, MultilineInput, Output
 from langflow.schema import DataFrame
 from langflow.schema.message import Message
 
@@ -44,13 +44,12 @@ class IcebergDDLChecker(Component):
     name = "IcebergDDLChecker"
 
     inputs = [
-        HandleInput(
+        MultilineInput(
             name="ddl",
             display_name="Iceberg DDL",
-            input_types=["Message", "Data"],
-            is_list=True,
-            required=True,
-            info="변환 컴포넌트의 'Iceberg DDL' 출력을 연결 (여러 개 연결 가능)",
+            input_types=["Message"],
+            value="",
+            info="변환 컴포넌트의 'Iceberg DDL' 출력을 연결하거나 DDL 을 직접 붙여 넣기",
         ),
         BoolInput(name="check_audit", display_name="공통 적재 컬럼 확인", value=True,
                   info="맨 뒤에 btch_id, base_dt, ld_dtm, src_sys_cd 가 순서대로 있는지"),
