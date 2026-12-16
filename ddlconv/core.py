@@ -940,6 +940,8 @@ def render_source_type(col: Column, canon: Canonical, source: str) -> str:
         if col.is_max or any(v is not None and v < 0 for v in (col.length, col.precision)):
             return f"{base}(MAX)" if source == "mssql" else base
         return f"{base}({canon.length})" if canon.length else base
+    if source == "oracle" and base == "NUMBER" and not col.precision:
+        return base                                # Oracle NUMBER 의 DATA_LENGTH(22)는 바이트 수, 자릿수 아님
     if canon.kind == DECIMAL and (col.precision or col.length):
         p = col.precision or col.length            # SAP DEC/CURR/QUAN 은 자릿수가 Max Length 에 있음
         if col.scale is not None:

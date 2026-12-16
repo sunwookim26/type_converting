@@ -11,10 +11,10 @@ SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으�
 
 | No | 시스템 | 원천 DB | 솔루션 | 사용할 파일 | 비고 |
 |---|---|---|---|---|---|
-| 1 | EQUIS | Veeva Vault | Veeva | [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) | |
+| 1 | EQUIS | Veeva Vault | Veeva | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | 메타가 Azure SQL(ADF 적재본) 기준 (`nvarchar`, `datetime` …). Vault 필드 타입(Text, Picklist …)으로 받으면 [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) |
 | 2 | MDM | Oracle 11.2.0.4 | SAP MDG 7.0 SP05 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) | Data Type 이 Oracle 타입이면 [`DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) |
 | 3 | LIMS 1.0 / LIMS 2.0 | MS-SQL 2017 | STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) | 스키마: lims1 / lims2 (DB·솔루션이 다르면 알려주세요) |
-| 4 | ERP | Oracle 10.2.0.5 | SAP ERP ECC 6.0 EhP4 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) | Data Type 이 Oracle 타입이면 [`DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) |
+| 4 | ERP | Oracle 10.2.0.5 | SAP ERP ECC 6.0 EhP4 | [`DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) | 메타가 Oracle 타입 (`VARCHAR2`, `NUMBER`, `CLOB`, `FLOAT`, `RAW`). ABAP 타입(`CHAR`, `DATS` …)으로 받으면 [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
 | 5 | EAM | IBM DB2 11.1.0.0 | IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) | Data Type 이 Db2 타입이면 [`DDL_IBM_DB2.py`](langflow_component/DDL_IBM_DB2.py) |
 | 6 | MES | MS-SQL 2012, 2019 | Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | DB 인스턴스 버전에 맞춰 선택 (변환 규칙은 같음) |
 | 7 | MX | MS-SQL 2019 Enterprise | Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
@@ -32,19 +32,20 @@ SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으�
 
 | 파일 | 시스템 |
 |---|---|
-| `DDL_VeevaVault.py` | EQUIS |
-| `DDL_SAP_ABAP.py` | MDM, ERP |
+| `DDL_VeevaVault.py` | (EQUIS 를 Vault 필드 타입으로 받을 때) |
+| `DDL_SAP_ABAP.py` | MDM |
 | `DDL_Maximo.py` | EAM |
 | `DDL_Salesforce.py` | SFDC |
 | `DDL_Oracle_11_2_0_4.py` | SHE |
 | `DDL_Oracle_12_2_0_1.py` | SRM |
 | `DDL_MSSQL_2017.py` | LIMS 1.0, LIMS 2.0, BSCM |
 | `DDL_MSSQL_2012.py` | MES (2012 인스턴스) |
-| `DDL_MSSQL_2019.py` | MES (2019 인스턴스), MX, SCP, CAMS, BCMS, CRMS |
+| `DDL_MSSQL_2019.py` | EQUIS (Azure SQL 메타), MES (2019 인스턴스), MX, SCP, CAMS, BCMS, CRMS |
+| `DDL_Oracle_10_2_0_5.py` | ERP |
 | `DDL_MySQL_8_4.py` | LAS |
 
-`DDL_Oracle_10_2_0_5.py`(ERP), `DDL_IBM_DB2.py`(EAM), `DDL_Oracle_11_2_0_4.py`(MDM) 는
-SAP·Maximo 엑셀이 솔루션 타입이 아니라 DB 타입으로 작성된 경우에만 씁니다.
+`DDL_IBM_DB2.py`(EAM), `DDL_Oracle_11_2_0_4.py`(MDM) 는
+Maximo·SAP MDG 엑셀이 솔루션 타입이 아니라 DB 타입으로 작성된 경우에만 씁니다.
 
 ## 엑셀 Data Type 이 예상과 다를 때
 

@@ -4,10 +4,10 @@
 >
 > | 시스템 | 원천 DB · 솔루션 | 받을 파일 |
 > |---|---|---|
-> | EQUIS | Veeva Vault | [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) |
+> | EQUIS | Veeva Vault (메타는 Azure SQL 기준) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
 > | MDM | Oracle 11.2.0.4 · SAP MDG 7.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
 > | LIMS 1.0 / 2.0 | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
-> | ERP | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
+> | ERP | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) |
 > | EAM | IBM DB2 11.1 · IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) |
 > | MES | MS-SQL 2012 / 2019 · Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
 > | MX | MS-SQL 2019 · Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |

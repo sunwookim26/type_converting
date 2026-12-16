@@ -375,6 +375,14 @@ class LangflowComponentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.make(rows, "DDL_MSSQL_2017.py", schema_name=bad).build_iceberg_ddl()
 
+    def test_oracle_number_without_precision_source(self):
+        rows = [{"Schema": "S", "Table": "T", "Column": "N0", "Data Type": "NUMBER", "Max Length": 22},
+                {"Schema": "S", "Table": "T", "Column": "AMT", "Data Type": "NUMBER", "Max Length": 22,
+                 "Precision": 13, "Scale": 2}]
+        res = convert_rows(rows, "oracle")
+        self.assertIn("N0 NUMBER,", res.source_sql())                   # 22 는 바이트 수 → 자릿수로 쓰지 않음
+        self.assertIn("AMT NUMBER(13,2)", res.source_sql())
+
     def test_message_text_input(self):
         Message = self.mods["langflow.schema.message"].Message
         text = ("Schema,Table,Column,Data Type,Max Length,Precision,Scale,PK(Y/N)\n"
