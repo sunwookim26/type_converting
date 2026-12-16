@@ -26,7 +26,7 @@ SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으�
 | 13 | SFDC | Salesforce | Salesforce | [`DDL_Salesforce.py`](langflow_component/DDL_Salesforce.py) | 화면 표기(`Text`, `Lookup` …)·API 표기(`string`, `reference` …) 모두 인식 |
 | 14 | BSCM | MS-SQL 2017 | AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) | |
 | 15 | CRMS | MS-SQL 2019 | (없음) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | |
-| 16 | LAS | MySQL 8.4 | Law.ai | [`DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) | |
+| 16 | LAS | MySQL 8.4 | Law.ai | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) | 메타가 SQL Server 타입 (`datetime2`, `nvarchar`, `tinyint` …). MySQL 타입으로 받으면 [`DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) |
 
 ## 파일별로 묶으면
 
@@ -40,9 +40,9 @@ SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으�
 | `DDL_Oracle_12_2_0_1.py` | SRM |
 | `DDL_MSSQL_2017.py` | LIMS 1.0, LIMS 2.0, BSCM |
 | `DDL_MSSQL_2012.py` | MES (2012 인스턴스) |
-| `DDL_MSSQL_2019.py` | EQUIS (Azure SQL 메타), MES (2019 인스턴스), MX, SCP, CAMS, BCMS, CRMS |
+| `DDL_MSSQL_2019.py` | EQUIS (Azure SQL 메타), LAS (SQL Server 타입 메타), MES (2019 인스턴스), MX, SCP, CAMS, BCMS, CRMS |
 | `DDL_Oracle_10_2_0_5.py` | ERP |
-| `DDL_MySQL_8_4.py` | LAS |
+| `DDL_MySQL_8_4.py` | (LAS 를 MySQL 타입으로 받을 때) |
 
 `DDL_IBM_DB2.py`(EAM), `DDL_Oracle_11_2_0_4.py`(MDM) 는
 Maximo·SAP MDG 엑셀이 솔루션 타입이 아니라 DB 타입으로 작성된 경우에만 씁니다.

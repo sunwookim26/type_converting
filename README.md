@@ -19,7 +19,7 @@
 > | SFDC | Salesforce | [`DDL_Salesforce.py`](langflow_component/DDL_Salesforce.py) |
 > | BSCM | MS-SQL 2017 · AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
 > | CRMS | MS-SQL 2019 | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | LAS | MySQL 8.4 · Law.ai | [`DDL_MySQL_8_4.py`](langflow_component/DDL_MySQL_8_4.py) |
+> | LAS | MySQL 8.4 · Law.ai (메타는 SQL Server 타입) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
 >
 > 기준과 예외(엑셀이 DB 타입으로 적힌 경우 등)는 [`SOURCE_SYSTEMS.md`](SOURCE_SYSTEMS.md) 에 정리되어 있습니다.
 >
