@@ -157,7 +157,7 @@ class CheckerComponentTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mods = td._install_fake_langflow()
         cls.ns = {}
-        for fname in ("DDL_Checker.py", "DDL_MSSQL_2019.py"):
+        for fname in ("DDL_Checker.py", "DDL_MSSQL_2019.py", "DDL_SaveFile.py"):
             path = os.path.join(ROOT, "langflow_component", fname)
             with open(path, encoding="utf-8") as f:
                 ns = {"__name__": "lf_" + fname[:-3]}
@@ -191,6 +191,29 @@ class CheckerComponentTest(unittest.TestCase):
                                                              show_info=True, drop_error_tables=False)
         self.assertTrue(chk.build_report().text.startswith("✅"))
         self.assertIn("CREATE TABLE IF NOT EXISTS c.s.t", chk.build_ddl().text)
+
+    def test_save_file(self):
+        import pandas as pd
+        import tempfile
+        Message = self.mods["langflow.schema.message"].Message
+        DataFrame = self.mods["langflow.schema"].DataFrame
+        Save = self.ns["DDL_SaveFile.py"]["SaveDDLFile"]
+        ddl = "-- 총 테이블 1개\nCREATE TABLE IF NOT EXISTS raw_iceberg.bscm.t (\n    a integer COMMENT '한글'\n);"
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "sub")
+            s = Save(text=Message(text=ddl), folder=folder, file_name="bscm:ddl.sql", add_timestamp=False,
+                     table=DataFrame(pd.DataFrame([{"테이블명": "T", "컬럼명": "A"}])))
+            msg = s.save().text
+            self.assertIn("CREATE TABLE 1개", msg)
+            with open(os.path.join(folder, "bscm_ddl.sql"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), ddl + "\n")
+            with open(os.path.join(folder, "bscm_ddl.csv"), encoding="utf-8-sig") as f:
+                self.assertEqual(f.read().splitlines()[0], "테이블명,컬럼명")
+            s2 = Save(text=ddl, folder=folder, file_name="x.sql", add_timestamp=True, table=None)
+            s2.save()
+            self.assertTrue(any(n.startswith("x_") and n.endswith(".sql") for n in os.listdir(folder)))
+            with self.assertRaises(ValueError):
+                Save(text="", folder=folder, file_name="y.sql", add_timestamp=False, table=None).save()
 
     def test_constants_match_converter(self):
         from ddlconv import core

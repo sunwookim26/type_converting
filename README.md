@@ -26,6 +26,9 @@
 > **DDL 점검**: [`DDL_Checker.py`](langflow_component/DDL_Checker.py) 를 Custom Component 로 하나 더 추가해서
 > 변환 컴포넌트의 **Iceberg DDL** 출력 뒤에 연결하세요 (모든 시스템 공통, [사용법](#6-ddl-점검-컴포넌트)).
 >
+> **파일로 저장**: [`DDL_SaveFile.py`](langflow_component/DDL_SaveFile.py) 를 추가해서 Iceberg DDL 을 연결하면
+> 내 PC 폴더(기본 `Downloads/langflow_ddl`)에 `.sql` 로 저장됩니다 (Chat Output 대신, [사용법](#7-ddl-파일-저장-컴포넌트)).
+>
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
 > 타입 변환 규칙은 파일마다 고정되어 있습니다. 별도 설치도 필요 없습니다.
 > 컴포넌트에서 **원천 시스템 (스키마)** 만 고르면 `raw_iceberg.{시스템}.{테이블}` 로 만들어집니다 (예: BSCM → `raw_iceberg.bscm.table_temp`).
@@ -210,6 +213,28 @@ WITH (
 - iceberg_data.raw.t_a: 같은 이름의 테이블이 이미 있음 ('iceberg_data.raw.t_a') → IF NOT EXISTS 로 무시되거나 데이터가 섞임
 ```
 
+### 7. DDL 파일 저장 컴포넌트
+
+Chat Output 은 긴 DDL 을 보기 불편해서, 결과를 파일로 저장하는 컴포넌트입니다.
+**Langflow 가 돌아가는 PC 에 저장**되므로 localhost 로 쓰는 경우에 맞습니다.
+
+```
+[Iceberg DDL · <원천 시스템>] ─(Iceberg DDL)─▶ [DDL 파일 저장] ─▶ 저장 결과 (저장된 경로)
+                              └(매핑 리포트)─▶ (고급) 저장할 표 → 같은 이름의 .csv
+```
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| 저장할 텍스트 | | Iceberg DDL / 원천 DDL / 점검 결과 등 연결 |
+| 저장 폴더 | `내 PC\Downloads\langflow_ddl` | 없으면 만듦. 예) `C:\work\ddl` |
+| 파일 이름 | `iceberg_ddl.sql` | 예) `bscm_iceberg_ddl.sql` |
+| 파일 이름에 날짜·시간 붙이기 | 켜짐 | `iceberg_ddl_20261216_153000.sql` (덮어쓰기 방지) |
+| (고급) 저장할 표 | | 매핑 리포트 연결 → `.csv` (엑셀에서 한글 안 깨지게 UTF-8 BOM) |
+
+- DDL 은 UTF-8 로 저장됩니다. VS Code·메모장에서 열면 됩니다.
+- 출력 "저장 결과" 에 저장된 전체 경로와 CREATE TABLE 개수가 나옵니다.
+- 여러 개(원천 DDL + Iceberg DDL)를 저장하려면 이 노드를 하나 더 놓고 파일 이름을 다르게 하세요.
+
 ### 5. 코드가 업데이트되면
 
 GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다시 붙여 넣고 저장합니다.
@@ -249,7 +274,7 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 
 | 경로 | 내용 |
 |---|---|
-| `langflow_component/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별 변환 + `DDL_Checker.py` 점검, 자동 생성) |
+| `langflow_component/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별 변환 + `DDL_Checker.py` 점검, 자동 생성) + `DDL_SaveFile.py` 파일 저장 (직접 작성) |
 | `ddlconv/checker.py` | DDL 점검 로직 |
 | `langflow_component/checker_template.py` | 점검 컴포넌트 클래스 |
 | `ddlconv/core.py` | 변환 로직 전체 (헤더 인식, 제외 규칙, 타입 매핑 `*_RULES`) |
