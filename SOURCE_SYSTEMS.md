@@ -2,6 +2,9 @@
 
 원천 시스템마다 Langflow Custom Component 에 붙여 넣을 파일입니다. 파일은 모두 `langflow_component/` 폴더에 있습니다.
 
+컴포넌트의 **원천 시스템 (스키마)** 에서 아래 `시스템` 코드를 고르면 `raw_iceberg.{시스템 소문자}.{테이블}` 로 만들어집니다.
+예) BSCM 의 `TABLE_TEMP` → `raw_iceberg.bscm.table_temp`
+
 **고르는 기준은 DB 가 아니라 엑셀의 `Data Type` 칸에 적힌 타입 이름입니다.**
 SAP·Maximo 처럼 솔루션 자체 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으로 적혀 있으면 솔루션 파일,
 `VARCHAR2`, `nvarchar` 같은 DB 타입으로 적혀 있으면 DB 파일을 씁니다.

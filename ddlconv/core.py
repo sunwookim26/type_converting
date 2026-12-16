@@ -1131,6 +1131,12 @@ def _blank(v):
     return "" if v is None else v
 
 
+# 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
+RAW_CATALOG = "raw_iceberg"
+SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
+                       "BCMS", "SFDC", "BSCM", "CRMS", "LAS"]
+
+
 class Result:
     def __init__(self):
         self.tables = []

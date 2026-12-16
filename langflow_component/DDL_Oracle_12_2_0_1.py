@@ -1148,6 +1148,12 @@ def _blank(v):
     return "" if v is None else v
 
 
+# 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
+RAW_CATALOG = "raw_iceberg"
+SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
+                       "BCMS", "SFDC", "BSCM", "CRMS", "LAS"]
+
+
 class Result:
     def __init__(self):
         self.tables = []
@@ -1330,10 +1336,11 @@ class SourceToIcebergDDLOracle12201(Component):
             required=True,
             info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)",
         ),
-        MessageTextInput(name="catalog", display_name="카탈로그", value="",
-                         info="watsonx.data 의 Iceberg 카탈로그 이름 (비우면 생략)"),
-        MessageTextInput(name="schema_name", display_name="스키마", value="",
-                         info="타겟 스키마 이름 (비우면 생략)"),
+        DropdownInput(name="schema_name", display_name="원천 시스템 (스키마)", options=SOURCE_SYSTEM_CODES,
+                      value="", required=True,
+                      info="선택한 시스템 코드가 소문자로 스키마가 됨. 예) BSCM → raw_iceberg.bscm.table_temp"),
+        MessageTextInput(name="catalog", display_name="카탈로그", value=RAW_CATALOG, advanced=True,
+                         info="raw 존 카탈로그 (프로젝트 고정값 raw_iceberg)"),
         MessageTextInput(name="table_prefix", display_name="테이블명 접두어", value="", advanced=True,
                          info="예) lz_ora_"),
         DropdownInput(name="target_engine", display_name="타겟 엔진", options=["presto", "spark"],
@@ -1368,6 +1375,14 @@ class SourceToIcebergDDLOracle12201(Component):
         Output(display_name="매핑 리포트", name="mapping_report", method="build_mapping_report"),
     ]
 
+    def _schema(self) -> str:
+        code = (getattr(self, "schema_name", "") or "").strip()
+        if not code:
+            raise ValueError("원천 시스템(스키마)을 선택하세요. 예) BSCM → raw_iceberg.bscm.<테이블>")
+        if code.upper() not in SOURCE_SYSTEM_CODES:
+            raise ValueError(f"알 수 없는 원천 시스템 '{code}'. 선택 가능: {', '.join(SOURCE_SYSTEM_CODES)}")
+        return code.lower()
+
     def _convert(self):
         rows = collect_rows(self.metadata)
         if not rows:
@@ -1377,8 +1392,8 @@ class SourceToIcebergDDLOracle12201(Component):
             header_overrides = json.loads(self.header_mapping)
         only = [t.strip() for t in (self.only_tables or "").split(",") if t.strip()] or None
         opt = Options(
-            catalog=(self.catalog or "").strip(),
-            schema=(self.schema_name or "").strip(),
+            catalog=(getattr(self, "catalog", RAW_CATALOG) or RAW_CATALOG).strip(),
+            schema=self._schema(),
             table_prefix=(self.table_prefix or "").strip(),
             lowercase=bool(self.lowercase),
             sanitize=bool(self.sanitize),

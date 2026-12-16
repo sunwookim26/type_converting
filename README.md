@@ -27,7 +27,8 @@
 > 변환 컴포넌트의 **Iceberg DDL** 출력 뒤에 연결하세요 (모든 시스템 공통, [사용법](#6-ddl-점검-컴포넌트)).
 >
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
-> 원천 시스템은 파일마다 고정되어 있어서 따로 고를 필요가 없습니다. 별도 설치도 필요 없습니다.
+> 타입 변환 규칙은 파일마다 고정되어 있습니다. 별도 설치도 필요 없습니다.
+> 컴포넌트에서 **원천 시스템 (스키마)** 만 고르면 `raw_iceberg.{시스템}.{테이블}` 로 만들어집니다 (예: BSCM → `raw_iceberg.bscm.table_temp`).
 > 원천 DDL / Iceberg DDL 은 **텍스트(Message)** 로 출력됩니다.
 
 Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 받아
@@ -74,7 +75,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | **Table** | ✅ | 비어 있는 행은 제외 |
 | **Column** | ✅ | 비어 있는 행은 제외 |
 | **Data Type** | ✅ | 비어 있으면 그 컬럼은 DDL 에서 제외. 테이블의 모든 컬럼이 비어 있으면 테이블 제외 |
-| Schema | | 원천 DDL 의 `스키마.테이블` |
+| Schema | | 원천 DDL 의 `스키마.테이블` (Iceberg 이름에는 안 씀 — 아래 "원천 시스템" 선택값 사용) |
 | Max Length | | 문자/바이너리 길이. `-1` 또는 `MAX` 는 `(MAX)` |
 | Precision | | 숫자 전체 자릿수. 날짜형은 소수초 자릿수 (아래 참고) |
 | Scale | | 숫자 소수 자릿수 |
@@ -93,7 +94,11 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 
 | 옵션 | 설명 |
 |---|---|
-| 카탈로그 / 스키마 | `CREATE TABLE 카탈로그.스키마.테이블` (비우면 생략) |
+| **원천 시스템 (스키마)** | **필수 선택.** EQUIS, MDM, LIMS, ERP, EAM, MES, MX, SHE, SCP, CAMS, SRM, BCMS, SFDC, BSCM, CRMS, LAS 중 선택 → 소문자로 스키마가 됨. 안 고르면 오류 |
+| (고급) 카탈로그 | 기본 `raw_iceberg` (프로젝트 고정값) |
+
+테이블 이름 규칙 (raw 존): **`raw_iceberg.{원천 시스템 소문자}.{테이블명 소문자}`**
+예) 원천 시스템 BSCM, 테이블 `TABLE_TEMP` → `raw_iceberg.bscm.table_temp`
 | (고급) 테이블명 접두어 | 예) `lz_ora_` |
 | (고급) 타겟 엔진 | `presto`(기본) / `spark` |
 | (고급) TIME 처리 / 타임존 timestamp 처리 | Presto 가 Iceberg time·timestamptz 를 지원하지 않으면 `varchar` / `timestamp` |
@@ -119,7 +124,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 - 원천 컬럼 이름이 이 중 하나와 같으면 매핑 리포트 `확인사항` 에 경고가 나옵니다 (DDL 에 같은 컬럼이 두 번 들어가므로 원천 컬럼명 변경 필요).
 - 컬럼을 바꾸려면 `ddlconv/core.py` 의 `AUDIT_COLUMNS` 만 고치고 파일을 다시 생성하면 됩니다.
 
-### 4. 결과 예 (MS-SQL, 위 엑셀, 카탈로그 `iceberg_data`, 스키마 `raw`)
+### 4. 결과 예 (MS-SQL, 위 엑셀, 원천 시스템 `LIMS`)
 
 **원천 DDL**
 
@@ -140,7 +145,7 @@ CREATE TABLE dbo.TB_ORDER (
 -- 제외 테이블: 없음
 
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
-CREATE TABLE IF NOT EXISTS iceberg_data.raw.tb_order (
+CREATE TABLE IF NOT EXISTS raw_iceberg.lims.tb_order (
     order_id bigint COMMENT 'src: BIGINT',
     order_no varchar COMMENT 'src: VARCHAR(20)',
     amt decimal(18,2) COMMENT 'src: DECIMAL(18,2)',

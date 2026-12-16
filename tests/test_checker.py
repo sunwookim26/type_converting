@@ -149,7 +149,7 @@ class CheckerComponentTest(unittest.TestCase):
         conv = self.ns["DDL_MSSQL_2019.py"]["SourceToIcebergDDLMSSQL2019"](
             metadata=[{"Schema": "dbo", "Table": "T_A", "Column": "ID", "Data Type": "int"},
                       {"Schema": "hist", "Table": "T_A", "Column": "ID", "Data Type": "int"}],
-            catalog="iceberg_data", schema_name="raw", table_prefix="", target_engine="presto", time_as="time",
+            catalog="iceberg_data", schema_name="BSCM", table_prefix="", target_engine="presto", time_as="time",
             tz_as="timestamp with time zone", lowercase=True, sanitize=False, if_not_exists=True,
             comment_source_type=False, file_format="PARQUET", table_properties="", header_mapping="",
             only_tables="", fill_down_table=False, audit_columns=True)
