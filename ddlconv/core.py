@@ -94,11 +94,11 @@ def is_blank(v) -> bool:
     if isinstance(v, float) and math.isnan(v):      # pandas 빈 셀(NaN)
         return True
     s = str(v).strip()
-    return s == "" or s.lower() in BLANK_TEXTS
+    return s == "" or s.lower() in ("nan", "none", "null", "nat")
 
 
-# 빈 칸으로 보는 값 (대소문자 무시): pandas 빈 셀 표기 + 엑셀 #N/A, N/A
-BLANK_TEXTS = {"nan", "none", "null", "nat", "#n/a", "n/a"}
+# Data Type 칸에서만 빈 칸으로 보는 값 (대소문자 무시)
+TYPE_BLANK_TEXTS = {"#n/a", "n/a"}
 
 
 def to_int(value) -> Optional[int]:
@@ -791,6 +791,8 @@ def rows_to_tables_ex(rows: List[dict], header_overrides: Optional[Dict[str, str
         if tname is None and fill_down_table:
             tname, schema = last_table, (schema if schema is not None else last_schema)
         cname, ctype = get(row, "column"), get(row, "type")
+        if ctype is not None and str(ctype).strip().lower() in TYPE_BLANK_TEXTS:     # Data Type 이 #N/A → 빈 칸
+            ctype = None
         if tname is None or cname is None:
             issues.append(Issue(row_no, "" if tname is None else str(tname), "" if cname is None else str(cname),
                                 "" if ctype is None else str(ctype),

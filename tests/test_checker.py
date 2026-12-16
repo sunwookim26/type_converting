@@ -139,12 +139,14 @@ CREATE TABLE broken (a int"""
                                 ["dbo", "T_D", "V", "int", "#N/A", "N/A", "n/a", "N"]),
                            "mssql", Options(catalog="c", schema="raw"))
         sql = res.iceberg_sql()
-        self.assertIn("-- 총 테이블 3개 | 생성 2개 | 제외 1개\n-- 제외 테이블: T_C\n", sql)
+        # Data Type 만 빈 칸 취급: T_C 제외, T_A 의 X·Y 컬럼 제외
+        self.assertIn("-- 총 테이블 5개 | 생성 4개 | 제외 1개\n-- 제외 테이블: T_C\n", sql)
         self.assertIn("id integer", sql)
-        self.assertNotIn(" x ", sql)
-        self.assertNotIn("n/a", sql.lower())
-        self.assertIn("v integer", sql)
-        self.assertNotIn("t_b", sql)                                     # Column 이 N/A → 행 제외
+        self.assertNotIn("    x ", sql)
+        self.assertNotIn("    y ", sql)
+        self.assertIn('."#n/a" (', sql)                                  # Table 칸의 #N/A 는 그대로 이름
+        self.assertIn('"n/a" integer', sql)                              # Column 칸의 N/A 도 그대로
+        self.assertIn("v integer", sql)                                  # Max Length 등의 N/A 는 기존 처리
 
     def test_empty(self):
         self.assertEqual(msgs(ck.check(""), ck.ERROR), [("", "", "DDL 이 비어 있음")])

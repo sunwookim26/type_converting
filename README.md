@@ -86,7 +86,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
   Table / Column / Data Type 은 영문 헤더만 인식합니다 (`테이블명`, `컬럼명`, `데이터타입` 등 한글 헤더는 인식하지 않음).
 - **Table, Column, Data Type 헤더 자체가 없으면** 오류가 납니다. 헤더 이름이 다르면 고급 옵션 "헤더 매핑(JSON)" 으로 지정하세요.
 - 타입에 `varchar(100)`, `NUMBER(10,2)` 처럼 괄호가 붙어 있으면 Max Length / Precision / Scale 보다 그걸 우선합니다.
-- `#N/A`, `N/A` (대소문자 무시) 는 **빈 칸으로 봅니다.** Table·Column 이 `#N/A` 면 행 제외, Data Type 이 `#N/A` 면 컬럼 제외.
+- **Data Type** 이 `#N/A`, `N/A` (대소문자 무시) 면 빈 칸으로 보고 그 컬럼을 제외합니다 (다른 칸은 그대로).
 - Max Length 가 비어 있으면 문자형은 Precision 을 길이로 씁니다.
 - 날짜형 소수초: Precision 이 9 이하면 Precision, 비었거나 9 보다 크면 Scale (MS-SQL `datetime2` = 27,7 / Oracle `TIMESTAMP(6)` = Scale 6).
 - **Table 셀을 병합한 엑셀**이면 Table 이 빈 행이 제외됩니다. 이때는 고급 옵션 "빈 Table 은 윗 행 이어쓰기" 를 켜세요.
@@ -221,7 +221,7 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 | 저장 시 `No module named 'langflow.xxx'` | Langflow 버전에 따라 import 경로가 다릅니다. 에러 메시지와 버전을 알려 주세요 |
 | `필수 헤더를 못 찾음` | 엑셀에 Table / Column / Data Type 헤더가 있는지 확인, 이름이 다르면 헤더 매핑(JSON) |
 | `메타데이터 행이 없습니다` | 엑셀 파싱 노드 출력이 비었는지, 연결한 출력 포트가 맞는지 확인 |
-| 테이블/컬럼이 DDL 에 안 나옴 | 리포트에서 `(제외)` 행의 사유 확인 (Table·Column·Data Type 빈칸 또는 `#N/A`, 병합 셀) |
+| 테이블/컬럼이 DDL 에 안 나옴 | 리포트에서 `(제외)` 행의 사유 확인 (Table·Column·Data Type 빈칸, Data Type `#N/A`, 병합 셀) |
 | 타입이 varchar 로 나오고 `매핑 없는 타입` 경고 | 해당 원천의 매핑 규칙 추가 필요 (`ddlconv/core.py` 의 `*_RULES`) |
 
 ---
