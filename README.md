@@ -133,9 +133,12 @@ CREATE TABLE dbo.TB_ORDER (
 );
 ```
 
-**Iceberg DDL**
+**Iceberg DDL** (원천 DDL 도 맨 위에 같은 요약이 붙습니다. SQL 주석이라 그대로 실행해도 됩니다)
 
 ```sql
+-- 총 테이블 1개 | 생성 1개 | 제외 0개
+-- 제외 테이블: 없음
+
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
 CREATE TABLE IF NOT EXISTS iceberg_data.raw.tb_order (
     order_id bigint COMMENT 'src: BIGINT',

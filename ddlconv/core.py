@@ -1143,11 +1143,29 @@ class Result:
     def warning_count(self) -> int:
         return sum(1 for r in self.report if r["확인사항"] and r["타겟타입"] != EXCLUDED)
 
-    def source_sql(self) -> str:
-        return "\n".join(self.source_ddl)
+    @property
+    def excluded_tables(self) -> List[str]:
+        """Data Type 이 있는 컬럼이 없어 통째로 빠진 테이블 (입력 순서, 중복 제거)."""
+        out = []
+        for i in self.issues:
+            if not i.column and "테이블 제외" in i.reason and i.table and i.table not in out:
+                out.append(i.table)
+        return out
 
-    def iceberg_sql(self) -> str:
-        return "\n".join(self.iceberg_ddl)
+    def header(self) -> str:
+        """DDL 맨 위 요약 (SQL 주석이라 그대로 실행해도 됨)."""
+        excl = self.excluded_tables
+        total = len(self.tables) + len(excl)
+        return (f"-- 총 테이블 {total}개 | 생성 {len(self.tables)}개 | 제외 {len(excl)}개\n"
+                f"-- 제외 테이블: {', '.join(excl) if excl else '없음'}\n")
+
+    def source_sql(self, with_header: bool = True) -> str:
+        body = "\n".join(self.source_ddl)
+        return (self.header() + "\n" + body) if with_header else body
+
+    def iceberg_sql(self, with_header: bool = True) -> str:
+        body = "\n".join(self.iceberg_ddl)
+        return (self.header() + "\n" + body) if with_header else body
 
     def report_csv(self) -> str:
         buf = io.StringIO()

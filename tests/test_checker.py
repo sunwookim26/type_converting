@@ -116,6 +116,19 @@ CREATE TABLE broken (a int"""
         self.assertNotIn("c.s.bad", out)
         self.assertTrue(r.report_text().startswith("❌"))
 
+    def test_ddl_header_summary(self):
+        res = convert_rows(rows(["dbo", "T_A", "ID", "int", None, None, None, "N"],
+                                ["dbo", "T_B", "X", None, None, None, None, "N"],
+                                ["dbo", "T_C", "Y", "", None, None, None, "N"],
+                                ["dbo", "T_D", "Z", "bigint", None, None, None, "N"]),
+                           "mssql", Options(catalog="c", schema="raw"))
+        for sql in (res.iceberg_sql(), res.source_sql()):
+            self.assertTrue(sql.startswith("-- 총 테이블 4개 | 생성 2개 | 제외 2개\n-- 제외 테이블: T_B, T_C\n"), sql[:120])
+        self.assertFalse(res.iceberg_sql(with_header=False).startswith("--"))
+        self.assertEqual(ck.check(res.iceberg_sql()).count(ck.ERROR), 0)
+        ok = convert_rows(rows(["dbo", "T_A", "ID", "int", None, None, None, "N"]), "mssql")
+        self.assertIn("-- 제외 테이블: 없음", ok.iceberg_sql())
+
     def test_empty(self):
         self.assertEqual(msgs(ck.check(""), ck.ERROR), [("", "", "DDL 이 비어 있음")])
 
