@@ -319,7 +319,7 @@ class LangflowComponentTest(unittest.TestCase):
         return classes[0]
 
     def make(self, metadata, fname="DDL_MSSQL_2019.py", **kw):
-        params = dict(metadata=metadata, catalog="iceberg_data", schema_name="LIMS",
+        params = dict(metadata=metadata, catalog="iceberg_data", schema_name="LIMS 1.0",
                       table_prefix="", target_engine="presto", time_as="time",
                       tz_as="timestamp with time zone", lowercase=True, sanitize=False, if_not_exists=True,
                       comment_source_type=False, file_format="PARQUET", table_properties="",
@@ -351,7 +351,7 @@ class LangflowComponentTest(unittest.TestCase):
         df = self.mods["langflow.schema"].DataFrame(pd.DataFrame(sample_rows()))   # None → NaN
         comp = self.make([df])
         ice = comp.build_iceberg_ddl().text
-        self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.lims.tb_order", ice)
+        self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.lims1.tb_order", ice)
         self.assertIn("amt decimal(18,2)", ice)
         self.assertNotIn("tb_empty", ice)
         self.assertIn("NVARCHAR(100)", comp.build_source_ddl().text)
@@ -369,7 +369,9 @@ class LangflowComponentTest(unittest.TestCase):
         comp = self.make(rows, "DDL_MSSQL_2017.py", schema_name="BSCM")
         del comp.catalog                                                    # 기본값(고급 옵션 미입력)
         self.assertIn("CREATE TABLE IF NOT EXISTS raw_iceberg.bscm.table_temp (", comp.build_iceberg_ddl().text)
-        for bad in ("", "XYZ"):
+        comp = self.make(rows, "DDL_MSSQL_2017.py", schema_name="LIMS 2.0")
+        self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.lims2.table_temp (", comp.build_iceberg_ddl().text)
+        for bad in ("", "XYZ", "LIMS"):
             with self.assertRaises(ValueError):
                 self.make(rows, "DDL_MSSQL_2017.py", schema_name=bad).build_iceberg_ddl()
 

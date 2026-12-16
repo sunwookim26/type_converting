@@ -6,7 +6,7 @@
 > |---|---|---|
 > | EQUIS | Veeva Vault | [`DDL_VeevaVault.py`](langflow_component/DDL_VeevaVault.py) |
 > | MDM | Oracle 11.2.0.4 · SAP MDG 7.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
-> | LIMS | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
+> | LIMS 1.0 / 2.0 | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
 > | ERP | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
 > | EAM | IBM DB2 11.1 · IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) |
 > | MES | MS-SQL 2012 / 2019 · Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
@@ -94,11 +94,12 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 
 | 옵션 | 설명 |
 |---|---|
-| **원천 시스템 (스키마)** | **필수 선택.** EQUIS, MDM, LIMS, ERP, EAM, MES, MX, SHE, SCP, CAMS, SRM, BCMS, SFDC, BSCM, CRMS, LAS 중 선택 → 소문자로 스키마가 됨. 안 고르면 오류 |
+| **원천 시스템 (스키마)** | **필수 선택.** EQUIS, MDM, LIMS 1.0, LIMS 2.0, ERP, EAM, MES, MX, SHE, SCP, CAMS, SRM, BCMS, SFDC, BSCM, CRMS, LAS 중 선택 → 소문자로 스키마가 됨. 안 고르면 오류 |
 | (고급) 카탈로그 | 기본 `raw_iceberg` (프로젝트 고정값) |
 
 테이블 이름 규칙 (raw 존): **`raw_iceberg.{원천 시스템 소문자}.{테이블명 소문자}`**
 예) 원천 시스템 BSCM, 테이블 `TABLE_TEMP` → `raw_iceberg.bscm.table_temp`
+(LIMS 는 점을 쓸 수 없어서 `LIMS 1.0` → `lims1`, `LIMS 2.0` → `lims2`)
 | (고급) 테이블명 접두어 | 예) `lz_ora_` |
 | (고급) 타겟 엔진 | `presto`(기본) / `spark` |
 | (고급) TIME 처리 / 타임존 timestamp 처리 | Presto 가 Iceberg time·timestamptz 를 지원하지 않으면 `varchar` / `timestamp` |
@@ -124,7 +125,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 - 원천 컬럼 이름이 이 중 하나와 같으면 매핑 리포트 `확인사항` 에 경고가 나옵니다 (DDL 에 같은 컬럼이 두 번 들어가므로 원천 컬럼명 변경 필요).
 - 컬럼을 바꾸려면 `ddlconv/core.py` 의 `AUDIT_COLUMNS` 만 고치고 파일을 다시 생성하면 됩니다.
 
-### 4. 결과 예 (MS-SQL, 위 엑셀, 원천 시스템 `LIMS`)
+### 4. 결과 예 (MS-SQL, 위 엑셀, 원천 시스템 `LIMS 1.0`)
 
 **원천 DDL**
 
@@ -145,7 +146,7 @@ CREATE TABLE dbo.TB_ORDER (
 -- 제외 테이블: 없음
 
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
-CREATE TABLE IF NOT EXISTS raw_iceberg.lims.tb_order (
+CREATE TABLE IF NOT EXISTS raw_iceberg.lims1.tb_order (
     order_id bigint COMMENT 'src: BIGINT',
     order_no varchar COMMENT 'src: VARCHAR(20)',
     amt decimal(18,2) COMMENT 'src: DECIMAL(18,2)',

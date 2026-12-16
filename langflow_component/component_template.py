@@ -13,7 +13,7 @@ from langflow.schema.message import Message
 
 # --- BEGIN DEV IMPORT ---
 from ddlconv.core import (  # noqa: F401
-    RAW_CATALOG, SOURCE_SYSTEM_CODES, Options, convert_rows, parse_properties, parse_table_text, resolve_headers,
+    RAW_CATALOG, SOURCE_SYSTEM_CODES, Options, system_schema, convert_rows, parse_properties, parse_table_text, resolve_headers,
     resolve_source,
 )
 # --- END DEV IMPORT ---
@@ -89,7 +89,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         ),
         DropdownInput(name="schema_name", display_name="원천 시스템 (스키마)", options=SOURCE_SYSTEM_CODES,
                       value="", required=True,
-                      info="선택한 시스템 코드가 소문자로 스키마가 됨. 예) BSCM → raw_iceberg.bscm.table_temp"),
+                      info="선택한 시스템 코드가 소문자로 스키마가 됨. 예) BSCM → raw_iceberg.bscm.table_temp, LIMS 1.0 → lims1"),
         MessageTextInput(name="catalog", display_name="카탈로그", value=RAW_CATALOG, advanced=True,
                          info="raw 존 카탈로그 (프로젝트 고정값 raw_iceberg)"),
         MessageTextInput(name="table_prefix", display_name="테이블명 접두어", value="", advanced=True,
@@ -130,9 +130,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         code = (getattr(self, "schema_name", "") or "").strip()
         if not code:
             raise ValueError("원천 시스템(스키마)을 선택하세요. 예) BSCM → raw_iceberg.bscm.<테이블>")
-        if code.upper() not in SOURCE_SYSTEM_CODES:
-            raise ValueError(f"알 수 없는 원천 시스템 '{code}'. 선택 가능: {', '.join(SOURCE_SYSTEM_CODES)}")
-        return code.lower()
+        return system_schema(code)
 
     def _convert(self):
         rows = collect_rows(self.metadata)

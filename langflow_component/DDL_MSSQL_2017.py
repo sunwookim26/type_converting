@@ -1150,8 +1150,18 @@ def _blank(v):
 
 # 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
 RAW_CATALOG = "raw_iceberg"
-SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
+SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS 1.0", "LIMS 2.0", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
                        "BCMS", "SFDC", "BSCM", "CRMS", "LAS"]
+# 소문자로 바꾸는 것만으로 스키마명이 안 되는 시스템 (점·공백)
+SOURCE_SYSTEM_SCHEMA = {"LIMS 1.0": "lims1", "LIMS 2.0": "lims2"}
+
+
+def system_schema(code: str) -> str:
+    """원천 시스템 코드 → raw 존 스키마명. 목록에 없으면 ValueError."""
+    key = {c.upper(): c for c in SOURCE_SYSTEM_CODES}.get((code or "").strip().upper())
+    if not key:
+        raise ValueError(f"알 수 없는 원천 시스템 '{code}'. 선택 가능: {', '.join(SOURCE_SYSTEM_CODES)}")
+    return SOURCE_SYSTEM_SCHEMA.get(key, key.lower())
 
 
 class Result:
@@ -1338,7 +1348,7 @@ class SourceToIcebergDDLMSSQL2017(Component):
         ),
         DropdownInput(name="schema_name", display_name="원천 시스템 (스키마)", options=SOURCE_SYSTEM_CODES,
                       value="", required=True,
-                      info="선택한 시스템 코드가 소문자로 스키마가 됨. 예) BSCM → raw_iceberg.bscm.table_temp"),
+                      info="선택한 시스템 코드가 소문자로 스키마가 됨. 예) BSCM → raw_iceberg.bscm.table_temp, LIMS 1.0 → lims1"),
         MessageTextInput(name="catalog", display_name="카탈로그", value=RAW_CATALOG, advanced=True,
                          info="raw 존 카탈로그 (프로젝트 고정값 raw_iceberg)"),
         MessageTextInput(name="table_prefix", display_name="테이블명 접두어", value="", advanced=True,
@@ -1379,9 +1389,7 @@ class SourceToIcebergDDLMSSQL2017(Component):
         code = (getattr(self, "schema_name", "") or "").strip()
         if not code:
             raise ValueError("원천 시스템(스키마)을 선택하세요. 예) BSCM → raw_iceberg.bscm.<테이블>")
-        if code.upper() not in SOURCE_SYSTEM_CODES:
-            raise ValueError(f"알 수 없는 원천 시스템 '{code}'. 선택 가능: {', '.join(SOURCE_SYSTEM_CODES)}")
-        return code.lower()
+        return system_schema(code)
 
     def _convert(self):
         rows = collect_rows(self.metadata)

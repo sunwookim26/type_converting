@@ -1133,8 +1133,18 @@ def _blank(v):
 
 # 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
 RAW_CATALOG = "raw_iceberg"
-SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
+SOURCE_SYSTEM_CODES = ["EQUIS", "MDM", "LIMS 1.0", "LIMS 2.0", "ERP", "EAM", "MES", "MX", "SHE", "SCP", "CAMS", "SRM",
                        "BCMS", "SFDC", "BSCM", "CRMS", "LAS"]
+# 소문자로 바꾸는 것만으로 스키마명이 안 되는 시스템 (점·공백)
+SOURCE_SYSTEM_SCHEMA = {"LIMS 1.0": "lims1", "LIMS 2.0": "lims2"}
+
+
+def system_schema(code: str) -> str:
+    """원천 시스템 코드 → raw 존 스키마명. 목록에 없으면 ValueError."""
+    key = {c.upper(): c for c in SOURCE_SYSTEM_CODES}.get((code or "").strip().upper())
+    if not key:
+        raise ValueError(f"알 수 없는 원천 시스템 '{code}'. 선택 가능: {', '.join(SOURCE_SYSTEM_CODES)}")
+    return SOURCE_SYSTEM_SCHEMA.get(key, key.lower())
 
 
 class Result:
