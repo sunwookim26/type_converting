@@ -129,6 +129,23 @@ CREATE TABLE broken (a int"""
         ok = convert_rows(rows(["dbo", "T_A", "ID", "int", None, None, None, "N"]), "mssql")
         self.assertIn("-- 제외 테이블: 없음", ok.iceberg_sql())
 
+    def test_na_is_blank(self):
+        res = convert_rows(rows(["dbo", "T_A", "ID", "int", None, None, None, "N"],
+                                ["dbo", "T_A", "X", "#N/A", None, None, None, "N"],
+                                ["dbo", "T_A", "Y", " n/a ", None, None, None, "N"],
+                                ["dbo", "#N/A", "Z", "int", None, None, None, "N"],
+                                ["dbo", "T_B", "N/A", "int", None, None, None, "N"],
+                                ["dbo", "T_C", "W", "N/A", None, None, None, "N"],
+                                ["dbo", "T_D", "V", "int", "#N/A", "N/A", "n/a", "N"]),
+                           "mssql", Options(catalog="c", schema="raw"))
+        sql = res.iceberg_sql()
+        self.assertIn("-- 총 테이블 3개 | 생성 2개 | 제외 1개\n-- 제외 테이블: T_C\n", sql)
+        self.assertIn("id integer", sql)
+        self.assertNotIn(" x ", sql)
+        self.assertNotIn("n/a", sql.lower())
+        self.assertIn("v integer", sql)
+        self.assertNotIn("t_b", sql)                                     # Column 이 N/A → 행 제외
+
     def test_empty(self):
         self.assertEqual(msgs(ck.check(""), ck.ERROR), [("", "", "DDL 이 비어 있음")])
 

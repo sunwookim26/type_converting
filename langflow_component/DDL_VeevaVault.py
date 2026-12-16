@@ -111,7 +111,11 @@ def is_blank(v) -> bool:
     if isinstance(v, float) and math.isnan(v):      # pandas 빈 셀(NaN)
         return True
     s = str(v).strip()
-    return s == "" or s.lower() in ("nan", "none", "null", "nat")
+    return s == "" or s.lower() in BLANK_TEXTS
+
+
+# 빈 칸으로 보는 값 (대소문자 무시): pandas 빈 셀 표기 + 엑셀 #N/A, N/A
+BLANK_TEXTS = {"nan", "none", "null", "nat", "#n/a", "n/a"}
 
 
 def to_int(value) -> Optional[int]:
