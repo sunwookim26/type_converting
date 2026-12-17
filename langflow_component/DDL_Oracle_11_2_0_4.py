@@ -1018,13 +1018,15 @@ AUDIT_COLUMNS = [
     ("ld_dtm", "timestamp", "timestamp_ntz"),  # 적재 일시
     ("src_sys_cd", "varchar", "string"),       # 원천 시스템 코드
 ]
+# Iceberg 테이블 파티션 컬럼 (같은 기준일을 지우고 다시 적재하는 단위)
+PARTITION_COLUMN = "base_dt"
 
 
 class Options:
     def __init__(self, catalog=None, schema=None, table_prefix="", lowercase=True, sanitize=False,
                  if_not_exists=True, file_format="PARQUET", table_properties=None,
                  comment_source_type=True, time_as="time", tz_as="timestamp with time zone",
-                 audit_columns=True):
+                 audit_columns=True, partition_by_base_dt=True):
         self.catalog = catalog or None
         self.schema = schema or None
         self.table_prefix = table_prefix or ""
@@ -1037,6 +1039,9 @@ class Options:
         self.time_as = time_as or "time"                          # time | varchar
         self.tz_as = tz_as or "timestamp with time zone"          # timestamp with time zone | timestamp
         self.audit_columns = list(AUDIT_COLUMNS) if audit_columns is True else list(audit_columns or [])
+        # 공통 적재 컬럼에 base_dt 가 있을 때만 파티션을 건다
+        has_col = PARTITION_COLUMN in [a[0] for a in self.audit_columns]
+        self.partition_column = PARTITION_COLUMN if partition_by_base_dt and has_col else None
 
 
 def target_name(name: str, opt: Options) -> str:
@@ -1128,7 +1133,8 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
         props = OrderedDict([("format-version", "2"), ("write.format.default", opt.file_format.lower())])
         props.update(opt.table_properties)
         tbl = ", ".join(f"{sql_str(k)}={sql_str(v)}" for k, v in props.items())
-        sql = (f"CREATE TABLE {ine}{full} (\n" + ",\n".join(col_lines) + "\n)\nUSING iceberg\n"
+        part = f"PARTITIONED BY ({q(opt.partition_column)})\n" if opt.partition_column else ""
+        sql = (f"CREATE TABLE {ine}{full} (\n" + ",\n".join(col_lines) + "\n)\nUSING iceberg\n" + part +
                f"TBLPROPERTIES ({tbl});\n")
         if pk_names:
             sql += ("-- 원천 PK 를 Iceberg identifier field 로 지정하려면(컬럼이 NOT NULL 이어야 함):\n"
@@ -1136,6 +1142,8 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
         return sql, per_col
 
     props = OrderedDict([("format", opt.file_format)])
+    if opt.partition_column:                                   # 추가 테이블 속성의 partitioning 이 있으면 그 값이 우선
+        props["partitioning"] = f"ARRAY['{opt.partition_column}']"
     props.update(opt.table_properties)
     with_lines = ",\n".join(f"    {k} = {_presto_prop(v)}" for k, v in props.items())
     sql = f"CREATE TABLE {ine}{full} (\n" + ",\n".join(col_lines) + "\n)\nWITH (\n" + with_lines + "\n);\n"
@@ -1383,6 +1391,9 @@ class SourceToIcebergDDLOracle11204(Component):
                          info="비우면 전체"),
         BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
                   info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
+        BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True, advanced=True,
+                  info="Iceberg DDL 에 partitioning = ARRAY['base_dt'] 추가. "
+                       "공통 적재 컬럼을 끄면 적용 안 됨. 추가 테이블 속성에 partitioning 을 쓰면 그 값이 우선"),
         BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
                   info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]
@@ -1420,6 +1431,7 @@ class SourceToIcebergDDLOracle11204(Component):
             time_as=self.time_as,
             tz_as=self.tz_as,
             audit_columns=bool(getattr(self, "audit_columns", True)),
+            partition_by_base_dt=bool(getattr(self, "partition_by_base_dt", True)),
         )
         result = convert_rows(rows, resolve_source(SOURCE_KEY), opt, self.target_engine or "presto",
                               header_overrides=header_overrides, only_tables=only,

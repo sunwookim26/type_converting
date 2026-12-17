@@ -108,11 +108,12 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | (고급) 테이블명 접두어 | 예) `lz_ora_` |
 | (고급) 타겟 엔진 | `presto`(기본) / `spark` |
 | (고급) TIME 처리 / 타임존 timestamp 처리 | Presto 가 Iceberg time·timestamptz 를 지원하지 않으면 `varchar` / `timestamp` |
-| (고급) 추가 테이블 속성 | 한 줄에 `key=value`. 예) `partitioning=ARRAY['_load_dt']`, `location=s3a://bucket/raw` |
+| (고급) 추가 테이블 속성 | 한 줄에 `key=value`. 예) `location=s3a://bucket/raw`. `partitioning=...` 을 쓰면 기본 `base_dt` 파티션 대신 그 값이 들어감 |
 | (고급) 헤더 매핑(JSON) | 예) `{"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE", "length": "LEN"}` |
 | (고급) 대상 테이블 | 콤마 구분, 비우면 전체 |
 | (고급) 빈 Table 은 윗 행 이어쓰기 | 병합 셀 엑셀용 (기본 꺼짐) |
 | (고급) 공통 적재 컬럼 추가 | Iceberg DDL 맨 뒤에 아래 4개 추가 (기본 켜짐) |
+| (고급) base_dt 파티션 | Iceberg DDL 에 `partitioning = ARRAY['base_dt']` 추가 (기본 켜짐). 공통 적재 컬럼을 끄면 적용 안 됨 |
 | (고급) 컬럼 COMMENT 에 원천 타입 | 기본 켜짐. 원천 DDL 과 같은 표기로 `COMMENT 'src: ALN(100)'` 처럼 넣음 (예: `YORN` → `integer` 라도 원래 예/아니요 값인 걸 알 수 있음, 공통 적재 컬럼에는 안 붙음) |
 | (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS | |
 
@@ -123,7 +124,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | 컬럼 | 타입 | 내용 |
 |---|---|---|
 | `btch_id` | varchar | 배치 ID |
-| `base_dt` | date | 기준일 |
+| `base_dt` | date | 기준일 (파티션 컬럼) |
 | `ld_dtm` | timestamp | 적재 일시 |
 | `src_sys_cd` | varchar | 원천 시스템 코드 |
 
@@ -162,7 +163,8 @@ CREATE TABLE IF NOT EXISTS raw_iceberg.lims1.tb_order (
     src_sys_cd varchar
 )
 WITH (
-    format = 'PARQUET'
+    format = 'PARQUET',
+    partitioning = ARRAY['base_dt']
 );
 ```
 

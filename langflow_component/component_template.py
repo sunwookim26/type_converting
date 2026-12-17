@@ -116,6 +116,9 @@ class SourceToIcebergDDL__SUFFIX__(Component):
                          info="비우면 전체"),
         BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
                   info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
+        BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True, advanced=True,
+                  info="Iceberg DDL 에 partitioning = ARRAY['base_dt'] 추가. "
+                       "공통 적재 컬럼을 끄면 적용 안 됨. 추가 테이블 속성에 partitioning 을 쓰면 그 값이 우선"),
         BoolInput(name="fill_down_table", display_name="빈 Table 은 윗 행 이어쓰기", value=False, advanced=True,
                   info="엑셀에서 Table 셀을 병합한 경우에만 켜기. 끄면 Table 이 빈 행은 제외"),
     ]
@@ -153,6 +156,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
             time_as=self.time_as,
             tz_as=self.tz_as,
             audit_columns=bool(getattr(self, "audit_columns", True)),
+            partition_by_base_dt=bool(getattr(self, "partition_by_base_dt", True)),
         )
         result = convert_rows(rows, resolve_source(SOURCE_KEY), opt, self.target_engine or "presto",
                               header_overrides=header_overrides, only_tables=only,

@@ -212,6 +212,19 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("location = 's3a://b/lz'", res.iceberg_ddl[0])
         self.assertIn("partitioning = ARRAY['dt']", res.iceberg_ddl[0])
 
+    def test_base_dt_partition(self):
+        res = convert_rows(sample_rows(), "mssql", Options(catalog="raw_iceberg", schema="lims1"))
+        for ddl in res.iceberg_ddl:
+            self.assertEqual(ddl.count("partitioning = ARRAY['base_dt']"), 1)
+        self.assertNotIn("partitioning", res.source_sql())                # 원천 DDL 에는 넣지 않음
+        for opt in (Options(partition_by_base_dt=False), Options(audit_columns=False)):
+            self.assertNotIn("partitioning", convert_rows(sample_rows(), "mssql", opt).iceberg_sql())
+        own = convert_rows(sample_rows(), "mssql", Options(table_properties={"partitioning": "ARRAY['order_dt']"}))
+        self.assertEqual(own.iceberg_ddl[0].count("partitioning"), 1)     # 직접 지정한 값이 우선
+        self.assertIn("partitioning = ARRAY['order_dt']", own.iceberg_ddl[0])
+        spark = convert_rows(sample_rows(), "mssql", Options(), target="spark")
+        self.assertIn("USING iceberg\nPARTITIONED BY (base_dt)\nTBLPROPERTIES", spark.iceberg_ddl[0])
+
     def test_cli(self):
         tmp = tempfile.mkdtemp()
         xlsx = make_sample.build(os.path.join(tmp, "meta.xlsx"))
