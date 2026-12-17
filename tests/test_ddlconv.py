@@ -375,6 +375,12 @@ class LangflowComponentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.make(rows, "DDL_MSSQL_2017.py", schema_name=bad).build_iceberg_ddl()
 
+    def test_type_mapping_doc_up_to_date(self):
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_type_mapping.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, "TYPE_MAPPING.md 를 다시 생성하세요: python tools/gen_type_mapping.py")
+
     def test_oracle_number_without_precision_source(self):
         rows = [{"Schema": "S", "Table": "T", "Column": "N0", "Data Type": "NUMBER", "Max Length": 22},
                 {"Schema": "S", "Table": "T", "Column": "AMT", "Data Type": "NUMBER", "Max Length": 22,

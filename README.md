@@ -22,6 +22,7 @@
 > | LAS | MySQL 8.4 · Law.ai (메타는 SQL Server 타입) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
 >
 > 기준과 예외(엑셀이 DB 타입으로 적힌 경우 등)는 [`SOURCE_SYSTEMS.md`](SOURCE_SYSTEMS.md) 에 정리되어 있습니다.
+> 원천 타입 → Presto(Iceberg) 타입 **변환표**는 [`TYPE_MAPPING.md`](TYPE_MAPPING.md) 에 시스템별로 있습니다.
 >
 > **DDL 점검**: [`DDL_Checker.py`](langflow_component/DDL_Checker.py) 를 Custom Component 로 하나 더 추가해서
 > 변환 컴포넌트의 **Iceberg DDL** 출력 뒤에 연결하세요 (모든 시스템 공통, [사용법](#6-ddl-점검-컴포넌트)).
