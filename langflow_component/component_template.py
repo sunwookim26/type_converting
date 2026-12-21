@@ -115,7 +115,7 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
         BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
-                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
+                  info="Iceberg DDL 맨 앞에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
         BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True, advanced=True,
                   info="Iceberg DDL 에 partitioning = ARRAY['base_dt'] 추가. "
                        "공통 적재 컬럼을 끄면 적용 안 됨. 추가 테이블 속성에 partitioning 을 쓰면 그 값이 우선"),

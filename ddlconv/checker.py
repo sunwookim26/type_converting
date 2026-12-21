@@ -298,17 +298,17 @@ def check_ddl(text, check_audit=True):
                 else:
                     issues.append(CheckIssue(r[0], name, c.name, r[1]))
 
-        # 공통 적재 컬럼 (맨 뒤 4개)
+        # 공통 적재 컬럼 (맨 앞 4개)
         if check_audit and real_cols:
             want = [(n.lower(), ty.lower()) for n, ty, _ in AUDIT_COLUMNS]
-            got = [(c.key, re.sub(r"\s+", " ", c.type_text.lower())) for c in real_cols[-len(want):]]
+            got = [(c.key, re.sub(r"\s+", " ", c.type_text.lower())) for c in real_cols[:len(want)]]
             if got != want:
                 names = {c.key for c in real_cols}
                 missing = [n for n, _ in want if n not in names]
                 if missing:
                     issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼 없음: " + ", ".join(missing)))
                 else:
-                    issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼이 맨 뒤에 순서대로 있지 않거나 타입이 다름"))
+                    issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼이 맨 앞에 순서대로 있지 않거나 타입이 다름"))
     return tables, issues
 
 

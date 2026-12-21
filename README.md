@@ -38,7 +38,7 @@
 Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 받아
 
 1. **원천 기준 DDL** (원천 DBMS 문법)
-2. **Apache Iceberg DDL** (watsonx.data Presto 기준, 맨 뒤에 공통 적재 컬럼 4개 추가)
+2. **Apache Iceberg DDL** (watsonx.data Presto 기준, 맨 앞에 공통 적재 컬럼 4개 추가)
 3. **매핑 리포트** (컬럼별 변환 결과, 확인사항, 제외 내역)
 
 를 만듭니다.
@@ -112,14 +112,14 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | (고급) 헤더 매핑(JSON) | 예) `{"table": "TBL_NM", "column": "COL_NM", "type": "DATA_TYPE", "length": "LEN"}` |
 | (고급) 대상 테이블 | 콤마 구분, 비우면 전체 |
 | (고급) 빈 Table 은 윗 행 이어쓰기 | 병합 셀 엑셀용 (기본 꺼짐) |
-| (고급) 공통 적재 컬럼 추가 | Iceberg DDL 맨 뒤에 아래 4개 추가 (기본 켜짐) |
+| (고급) 공통 적재 컬럼 추가 | Iceberg DDL 맨 앞에 아래 4개 추가 (기본 켜짐) |
 | (고급) base_dt 파티션 | Iceberg DDL 에 `partitioning = ARRAY['base_dt']` 추가 (기본 켜짐). 공통 적재 컬럼을 끄면 적용 안 됨 |
 | (고급) 컬럼 COMMENT 에 원천 타입 | 기본 켜짐. 원천 DDL 과 같은 표기로 `COMMENT 'src: ALN(100)'` 처럼 넣음 (예: `YORN` → `integer` 라도 원래 예/아니요 값인 걸 알 수 있음, 공통 적재 컬럼에는 안 붙음) |
 | (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS | |
 
 ### 공통 적재 컬럼
 
-모든 **Iceberg DDL** 의 맨 뒤에 아래 컬럼이 붙습니다. 원천 테이블에는 없는 컬럼이므로 **원천 DDL 에는 넣지 않습니다.**
+모든 **Iceberg DDL** 의 맨 앞에 아래 컬럼이 붙고, 그 뒤에 원천 컬럼이 옵니다. 원천 테이블에는 없는 컬럼이므로 **원천 DDL 에는 넣지 않습니다.**
 
 | 컬럼 | 타입 | 내용 |
 |---|---|---|
@@ -153,14 +153,14 @@ CREATE TABLE dbo.TB_ORDER (
 
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
 CREATE TABLE IF NOT EXISTS raw_iceberg.lims1.tb_order (
-    order_id bigint COMMENT 'src: BIGINT',
-    order_no varchar COMMENT 'src: VARCHAR(20)',
-    amt decimal(18,2) COMMENT 'src: DECIMAL(18,2)',
-    order_dt timestamp COMMENT 'src: DATETIME2(7)',
     btch_id varchar,
     base_dt date,
     ld_dtm timestamp,
-    src_sys_cd varchar
+    src_sys_cd varchar,
+    order_id bigint COMMENT 'src: BIGINT',
+    order_no varchar COMMENT 'src: VARCHAR(20)',
+    amt decimal(18,2) COMMENT 'src: DECIMAL(18,2)',
+    order_dt timestamp COMMENT 'src: DATETIME2(7)'
 )
 WITH (
     format = 'PARQUET',
@@ -197,7 +197,7 @@ WITH (
 | | 한 테이블 안에 같은 컬럼명 (대소문자만 다른 컬럼, 공통 적재 컬럼과 겹치는 원천 컬럼) |
 | | Iceberg 에 없는 타입 (`tinyint`, `smallint`, `char`, 모르는 타입), `decimal` 자릿수 1~38 범위 밖, scale > precision |
 | | 따옴표 없는 예약어(`order` 등)·특수문자 이름, PRIMARY KEY 같은 제약 조건, 괄호가 안 닫히는 등 구문 오류 |
-| **경고** | 공통 적재 컬럼(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)이 맨 뒤에 순서대로 없음 |
+| **경고** | 공통 적재 컬럼(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)이 맨 앞에 순서대로 없음 |
 | | `varchar(n)`(Iceberg 는 길이 없음), 자릿수 없는 `decimal`, `timestamp(n)` 처럼 정밀도를 붙인 표기 |
 | **참고** | `time`/`timestamp with time zone`(엔진 지원 확인), 한글·공백 이름, 카탈로그·스키마 생략, `IF NOT EXISTS`·`WITH (format)` 없음 |
 

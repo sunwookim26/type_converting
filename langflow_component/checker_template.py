@@ -52,7 +52,7 @@ class IcebergDDLChecker(Component):
             info="변환 컴포넌트의 'Iceberg DDL' 출력을 연결하거나 DDL 을 직접 붙여 넣기",
         ),
         BoolInput(name="check_audit", display_name="공통 적재 컬럼 확인", value=True,
-                  info="맨 뒤에 btch_id, base_dt, ld_dtm, src_sys_cd 가 순서대로 있는지"),
+                  info="맨 앞에 btch_id, base_dt, ld_dtm, src_sys_cd 가 순서대로 있는지"),
         BoolInput(name="show_info", display_name="참고 항목도 표시", value=True, advanced=True),
         BoolInput(name="drop_error_tables", display_name="오류 있는 테이블은 DDL 출력에서 제외", value=False,
                   advanced=True, info="켜면 'DDL' 출력에 오류가 없는 테이블만 남김"),

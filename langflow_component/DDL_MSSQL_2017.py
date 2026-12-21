@@ -1011,7 +1011,7 @@ SPARK_RESERVED = {
 }
 
 
-# Iceberg DDL 맨 뒤에 붙는 공통 적재 컬럼: (이름, Presto 타입, Spark 타입)
+# Iceberg DDL 맨 앞에 붙는 공통 적재 컬럼: (이름, Presto 타입, Spark 타입)
 AUDIT_COLUMNS = [
     ("btch_id", "varchar", "string"),          # 배치 ID
     ("base_dt", "date", "date"),               # 기준일
@@ -1116,6 +1116,8 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
     parts = [p for p in (opt.catalog, opt.schema) if p]
     full = ".".join([q(p) for p in parts] + [q(target_name(opt.table_prefix + table.name, opt))])
     col_lines, per_col = [], []
+    for name, presto_t, spark_t in opt.audit_columns:          # 공통 적재 컬럼은 항상 맨 앞
+        col_lines.append(f"    {q(name)} {spark_t if target == 'spark' else presto_t}")
     for col, canon in zip(table.columns, canons):
         t, w = type_fn(canon, opt)
         line = f"    {q(target_name(col.name, opt))} {t}"
@@ -1124,8 +1126,6 @@ def render_iceberg_table(table: Table, canons: List[Canonical], opt: Options,
             line += f" COMMENT {sql_str('src: ' + src_t)}"
         col_lines.append(line)
         per_col.append((t, w))
-    for name, presto_t, spark_t in opt.audit_columns:          # 공통 적재 컬럼은 항상 맨 뒤
-        col_lines.append(f"    {q(name)} {spark_t if target == 'spark' else presto_t}")
     ine = "IF NOT EXISTS " if opt.if_not_exists else ""
     pk_names = [target_name(c.name, opt) for c in table.pk_columns]
 
@@ -1390,7 +1390,7 @@ class SourceToIcebergDDLMSSQL2017(Component):
         MessageTextInput(name="only_tables", display_name="대상 테이블(콤마 구분)", value="", advanced=True,
                          info="비우면 전체"),
         BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=True, advanced=True,
-                  info="Iceberg DDL 맨 뒤에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
+                  info="Iceberg DDL 맨 앞에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
         BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True, advanced=True,
                   info="Iceberg DDL 에 partitioning = ARRAY['base_dt'] 추가. "
                        "공통 적재 컬럼을 끄면 적용 안 됨. 추가 테이블 속성에 partitioning 을 쓰면 그 값이 우선"),

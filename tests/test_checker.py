@@ -89,11 +89,14 @@ CREATE TABLE broken (a int"""
         self.assertEqual(sorted(errs), ["a$b", "order", "select"])
 
     def test_audit_columns(self):
-        ok = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int, btch_id varchar, base_dt date, "
-                      "ld_dtm timestamp, src_sys_cd varchar) WITH (format='PARQUET');")
+        ok = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (btch_id varchar, base_dt date, "
+                      "ld_dtm timestamp, src_sys_cd varchar, a int) WITH (format='PARQUET');")
         self.assertEqual(ok.count(ck.WARN), 0)
-        p6 = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int, btch_id varchar, base_dt date, "
-                      "ld_dtm timestamp(6), src_sys_cd varchar) WITH (format='PARQUET');")
+        tail = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int, btch_id varchar, base_dt date, "
+                        "ld_dtm timestamp, src_sys_cd varchar) WITH (format='PARQUET');")
+        self.assertTrue(any("맨 앞에 순서대로" in m for _, _, m in msgs(tail, ck.WARN)))   # 맨 뒤면 경고
+        p6 = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (btch_id varchar, base_dt date, "
+                      "ld_dtm timestamp(6), src_sys_cd varchar, a int) WITH (format='PARQUET');")
         self.assertTrue(any("timestamp(6)" in m for _, _, m in msgs(p6, ck.WARN)))
         missing = ck.check("CREATE TABLE IF NOT EXISTS c.s.t (a int) WITH (format='PARQUET');")
         self.assertTrue(any("공통 적재 컬럼 없음" in m for _, _, m in msgs(missing, ck.WARN)))
@@ -185,8 +188,8 @@ class CheckerComponentTest(unittest.TestCase):
 
     def test_clean_ddl_passes(self):
         Message = self.mods["langflow.schema.message"].Message
-        ddl = ("CREATE TABLE IF NOT EXISTS c.s.t (a integer, btch_id varchar, base_dt date, ld_dtm timestamp, "
-               "src_sys_cd varchar) WITH (format = 'PARQUET');")
+        ddl = ("CREATE TABLE IF NOT EXISTS c.s.t (btch_id varchar, base_dt date, ld_dtm timestamp, "
+               "src_sys_cd varchar, a integer) WITH (format = 'PARQUET');")
         chk = self.ns["DDL_Checker.py"]["IcebergDDLChecker"](ddl=Message(text=ddl), check_audit=True,
                                                              show_info=True, drop_error_tables=False)
         self.assertTrue(chk.build_report().text.startswith("✅"))

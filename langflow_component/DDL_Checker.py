@@ -317,17 +317,17 @@ def check_ddl(text, check_audit=True):
                 else:
                     issues.append(CheckIssue(r[0], name, c.name, r[1]))
 
-        # 공통 적재 컬럼 (맨 뒤 4개)
+        # 공통 적재 컬럼 (맨 앞 4개)
         if check_audit and real_cols:
             want = [(n.lower(), ty.lower()) for n, ty, _ in AUDIT_COLUMNS]
-            got = [(c.key, re.sub(r"\s+", " ", c.type_text.lower())) for c in real_cols[-len(want):]]
+            got = [(c.key, re.sub(r"\s+", " ", c.type_text.lower())) for c in real_cols[:len(want)]]
             if got != want:
                 names = {c.key for c in real_cols}
                 missing = [n for n, _ in want if n not in names]
                 if missing:
                     issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼 없음: " + ", ".join(missing)))
                 else:
-                    issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼이 맨 뒤에 순서대로 있지 않거나 타입이 다름"))
+                    issues.append(CheckIssue(WARN, name, "", "공통 적재 컬럼이 맨 앞에 순서대로 있지 않거나 타입이 다름"))
     return tables, issues
 
 
@@ -422,7 +422,7 @@ class IcebergDDLChecker(Component):
             info="변환 컴포넌트의 'Iceberg DDL' 출력을 연결하거나 DDL 을 직접 붙여 넣기",
         ),
         BoolInput(name="check_audit", display_name="공통 적재 컬럼 확인", value=True,
-                  info="맨 뒤에 btch_id, base_dt, ld_dtm, src_sys_cd 가 순서대로 있는지"),
+                  info="맨 앞에 btch_id, base_dt, ld_dtm, src_sys_cd 가 순서대로 있는지"),
         BoolInput(name="show_info", display_name="참고 항목도 표시", value=True, advanced=True),
         BoolInput(name="drop_error_tables", display_name="오류 있는 테이블은 DDL 출력에서 제외", value=False,
                   advanced=True, info="켜면 'DDL' 출력에 오류가 없는 테이블만 남김"),
