@@ -404,8 +404,7 @@ class Result:
                 continue
             lines += ["", f"[{level}] {len(items)}건"]
             for i in items:
-                where = (f"{i.row_no}행 " if i.row_no else "") + i.table + (f".{i.column}" if i.column else "")
-                lines.append(f"- {where.strip()}: {i.message}")
+                lines.append("- " + _issue_line(i))
         return "\n".join(lines)
 
     def error_brief(self, limit=10):
@@ -415,8 +414,7 @@ class Result:
         errs = [i for i in self.issues if i.level == ERROR]
         lines = [self.summary()]
         for i in errs[:limit]:
-            where = (f"{i.row_no}행 " if i.row_no else "") + i.table + (f".{i.column}" if i.column else "")
-            lines.append(f"- {where.strip()}: {i.message}")
+            lines.append("- " + _issue_line(i))
         if len(errs) > limit:
             lines.append(f"... 외 {len(errs) - limit}건 (검증 결과 출력 참고)")
         return "\n".join(lines)
@@ -448,6 +446,16 @@ class Result:
                     ("검증", status),
                 ]))
         return out
+
+
+def _issue_line(i):
+    """검증 결과 한 줄: '테이블명 - 컬럼 : 사유' (테이블 단위는 '테이블명 : 사유', 전체는 '사유')"""
+    table = i.table.rsplit(".", 1)[-1] if i.table else ""
+    if table and i.column:
+        return f"{table} - {i.column} : {i.message}"
+    if table:
+        return f"{table} : {i.message}"
+    return i.message
 
 
 def _display(schema, table):

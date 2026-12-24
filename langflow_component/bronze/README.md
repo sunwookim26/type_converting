@@ -86,15 +86,22 @@
 
 ## 결과 예
 
+검증 결과는 `테이블명 - 컬럼 : 사유` 형식입니다. 테이블 전체에 해당하면 `테이블명 : 사유`, 엑셀 전체에 해당하면 사유만 적습니다.
+행 번호와 입력값은 **문제 목록** 표에 있습니다.
+
 ```
-❌ 테이블 2개 / 컬럼 5개 검증 · 오류 1 · 경고 2 · 참고 2 · 오류 있는 테이블 1개
+❌ 테이블 2개 / 컬럼 4개 검증 · 오류 2 · 경고 1 · 참고 2 · 오류 있는 테이블 1개
 
-[오류] 1건
-- 6행 bronze.brz_cust.grade: 'smallint': Presto Iceberg 타입이 아님 → integer
+[오류] 2건
+- brz_cust - grade : 'smallint': Presto Iceberg 타입이 아님 → integer
+- brz_cust : 정상 컬럼이 하나도 없음 → 테이블 제외
 
-[경고] 2건
-- 3행 bronze.brz_order.order_amt: decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용
-- 4행 bronze.brz_order.Order_Dt: 컬럼명 'Order_Dt' 에 대문자 → 소문자 'order_dt' 로 생성
+[경고] 1건
+- brz_order - order_amt : decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용
+
+[참고] 2건
+- Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). decimal 의 Precision 이 비어 있을 때만 Precision 으로 사용
+- FK_YN 은 DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 미지원)
 ```
 
 ```sql

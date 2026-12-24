@@ -261,10 +261,12 @@ class ComponentTest(unittest.TestCase):
         v = V(metadata=[df])
         report = v.build_report().text
         self.assertTrue(report.startswith("❌"))
-        self.assertIn("bronze.brz_cust.grade", report)
+        self.assertIn("- brz_cust - grade : ", report)
         self.assertIn("오류 2", v.status)          # smallint + 정상 컬럼 없는 테이블
         issues = v.build_issues()
         self.assertIn("오류", list(issues["수준"]))
+        self.assertIn("- brz_cust : 정상 컬럼이 하나도 없음", report)
+        self.assertNotIn("행 ", report.split("\n", 1)[1])          # 줄에 행 번호 없음
         self.assertEqual([o.name for o in V.outputs], ["report", "issues"])
         self.assertEqual([i.name for i in V.inputs], ["metadata"])
 
