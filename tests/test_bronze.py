@@ -251,42 +251,36 @@ class ComponentTest(unittest.TestCase):
                 exec(compile(fh.read(), path, "exec"), ns)
             cls.ns[f] = ns
 
-    def test_chain(self):
+    def test_validator_only(self):
+        """검증 컴포넌트: 설정 없이 Parse File 결과만 연결"""
         import pandas as pd
         DataFrame = self.mods["langflow.schema"].DataFrame
-        df = DataFrame(pd.DataFrame(DDLTest.R))                         # Parse File 결과라고 가정
+        df = DataFrame(pd.DataFrame(LogicalDesignHeaderTest.R + rows(
+            ["bronze", "brz_cust", "grade", 1, "N", "N", "Y", "smallint", None, None, None], headers=NEW_H)))
         V = self.ns["Bronze_Validator.py"]["BronzeTypeValidator"]
-        v = V(metadata=[df], default_schema="bronze", audit_columns=False, show_info=True, header_mapping="")
-        self.assertTrue(v.build_report().text.startswith("❌"))
-        self.assertIn("smallint", v.build_report().text)
-        self.assertIn("오류 1", v.status)
-        self.assertEqual(len(v.build_issues()), 3)
-        clean = v.build_clean()
+        v = V(metadata=[df])
+        report = v.build_report().text
+        self.assertTrue(report.startswith("❌"))
+        self.assertIn("bronze.brz_cust.grade", report)
+        self.assertIn("오류 2", v.status)          # smallint + 정상 컬럼 없는 테이블
+        issues = v.build_issues()
+        self.assertIn("오류", list(issues["수준"]))
+        self.assertEqual([o.name for o in V.outputs], ["report", "issues"])
+        self.assertEqual([i.name for i in V.inputs], ["metadata"])
+
+    def test_ddl_component(self):
+        import pandas as pd
+        DataFrame = self.mods["langflow.schema"].DataFrame
+        df = DataFrame(pd.DataFrame(DDLTest.R))
         D = self.ns["Bronze_DDL.py"]["BronzeIcebergDDL"]
-        d = D(metadata=[clean], catalog="iceberg_data", schema_name="bronze", skip_error_tables=True,
+        d = D(metadata=[df], catalog="iceberg_data", schema_name="bronze", skip_error_tables=True,
               audit_columns=False, column_comment=True, if_not_exists=True, file_format="PARQUET",
-              table_properties="", header_mapping="")
+              table_properties="", header_mapping="", not_null=False)
         sql = d.build_sql().text
         self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (", sql)
         self.assertNotIn("brz_cust", sql)
         self.assertIn("DDL 1개 생성", d.status)
         self.assertEqual(list(d.build_tables()["결과"]), ["생성", "제외: 검증 오류 있음"])
-
-    def test_stop_on_errors(self):
-        import pandas as pd
-        DataFrame = self.mods["langflow.schema"].DataFrame
-        df = DataFrame(pd.DataFrame(DDLTest.R))                         # 오류 1건 (smallint)
-        V = self.ns["Bronze_Validator.py"]["BronzeTypeValidator"]
-        kw = dict(metadata=[df], default_schema="bronze", audit_columns=False, show_info=True, header_mapping="")
-        self.assertEqual(len(V(stop_on_errors=0, **kw).build_clean()), 5)        # 끔
-        self.assertEqual(len(V(stop_on_errors=2, **kw).build_clean()), 5)        # 기준 미달
-        for method in ("build_clean", "build_report", "build_issues"):
-            with self.assertRaises(ValueError) as cm:
-                getattr(V(stop_on_errors=1, **kw), method)()
-            self.assertIn("검증 오류 1건", str(cm.exception))
-            self.assertIn("6행 bronze.brz_cust.grade", str(cm.exception))
-        ok = DataFrame(pd.DataFrame(DDLTest.R[:3]))
-        self.assertEqual(len(V(stop_on_errors=1, **dict(kw, metadata=[ok])).build_clean()), 3)
 
     def test_message_input_and_header_error(self):
         Message = self.mods["langflow.schema.message"].Message
