@@ -254,6 +254,11 @@ GitHub 에서 해당 시스템 파일을 다시 받아 Code 창에 통째로 다
 
 ---
 
+## Bronze 논리설계 → 검증 · DDL
+
+Bronze 논리설계 엑셀(Schema, Table, Column, Sort, PK_YN, FK_YN, Nullable, DataType, Length, Precision, Scale)을
+Presto Iceberg 기준으로 검증하고 DDL 을 만드는 컴포넌트는 [`langflow_component/bronze`](langflow_component/bronze) 에 있습니다.
+
 ## 원천 시스템별 주요 변환 규칙 (Presto Iceberg)
 
 | 원천 | 주요 규칙 |

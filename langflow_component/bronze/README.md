@@ -1,0 +1,122 @@
+# Bronze 논리설계 → 검증 · Iceberg(Presto) DDL (Langflow)
+
+> **붙여 넣을 파일**
+> - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
+> - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
+> - 파일 저장은 기존 [`../DDL_SaveFile.py`](../DDL_SaveFile.py) 를 그대로 씁니다.
+>
+> 각각 Langflow **Custom Component** 를 추가하고 Code 창 내용을 지운 뒤 통째로 붙여 넣고 **Check & Save**.
+> 표준 라이브러리만 사용합니다. `*_template.py`, `common_template.py` 는 개발용이라 붙여 넣지 않습니다.
+
+## 플로우
+
+```
+① 검증
+[Parse File] ──▶ [Bronze 데이터타입 검증] ──(검증 결과)──▶ [Chat Output]
+                                          └─(문제 목록)──▶ [Chat Output] (선택)
+
+② DDL
+[Parse File] ──▶ [Bronze Iceberg DDL] ──(DDL)──▶ [DDL 파일 저장]
+                                       └─(생성 결과)──▶ [Chat Output] (선택)
+```
+
+- DDL 컴포넌트도 안에서 같은 검증을 하므로 Parse File 에 바로 연결합니다. 오류가 있는 테이블은 DDL 에서 빠집니다.
+- 입력은 DataFrame / Data / Message(CSV·TSV·마크다운 표 텍스트) 모두 받습니다.
+
+## 엑셀 형식
+
+1행 헤더, 컬럼 한 개당 한 행. 헤더는 공백·`_`·대소문자를 무시하고 비교합니다.
+
+| 헤더 | 필수 | 쓰는 곳 |
+|---|---|---|
+| `Schema` | | 스키마. 비어 있으면 옵션의 스키마 |
+| `Table` | ✔ | 테이블명 |
+| `Column` | ✔ | 컬럼명 |
+| `Sort` | | 컬럼 순서. 테이블의 모든 컬럼에 정수가 있으면 이 순서로 DDL 생성, 아니면 엑셀 행 순서 |
+| `PK_YN` | | DDL 위에 `-- PK: ...` 참고 주석. PK 인데 Nullable = Y, 실수형이면 경고 |
+| `FK_YN` | | DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 없음). 읽기만 함 |
+| `Nullable` | | `Y`/`N`. 기본은 DDL 에 반영 안 함. 옵션을 켜면 `N` → `NOT NULL` |
+| `DataType` | ✔ | Presto 타입 (`varchar`, `bigint`, `decimal`, `timestamp` …) |
+| `Length` | | DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). decimal 의 Precision 이 비어 있을 때만 Precision 으로 사용 (경고) |
+| `Precision`, `Scale` | | decimal 자릿수. `decimal(18,2)` 처럼 DataType 에 적어도 됨 |
+
+한글 헤더(테이블명, 컬럼명, 데이터타입, 순번, 길이, Null여부 …)도 인식합니다. 다른 이름이면 고급 옵션 **헤더 매핑(JSON)**: `{"table": "TBL_NM", "column": "COL_NM", "type": "TYPE", "sort": "SEQ"}`
+
+## 검증 내용
+
+**오류** — 해당 컬럼(기본: 테이블 전체)을 DDL 에서 제외
+
+| 구분 | 내용 |
+|---|---|
+| 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`char`/`nvarchar`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
+| | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
+| decimal | Precision(과 Length) 없음, Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
+| 이름 | 한글·공백·특수문자, 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
+| 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 공통 적재 컬럼과 겹침(옵션 켰을 때) |
+| 누락 | Table/Column/DataType 빈칸, 필수 헤더 없음 |
+
+**경고** — 자동으로 고치거나 그대로 생성
+
+| 입력 | 처리 |
+|---|---|
+| `varchar(20)` | `varchar` (Iceberg 문자열은 길이 없음) |
+| `timestamp(6)` | `timestamp` (마이크로초 고정) |
+| 대문자 이름 `Order_Dt` | `order_dt` |
+| decimal 인데 Precision 빈칸, Length 있음 | Length 를 Precision 으로 사용 |
+| `decimal(10,2)` 인데 Precision/Scale 열은 12,2 | DataType 값 `decimal(10,2)` |
+| Sort 빈칸·정수 아님 | 그 테이블은 엑셀 행 순서로 생성 |
+| Sort 값 중복 | 같은 값끼리는 엑셀 행 순서 |
+| Nullable 이 Y/N 이 아님 | NULL 허용으로 봄 |
+| PK 인데 Nullable = Y, PK 가 real/double | 그대로 생성 |
+| 같은 테이블명이 대소문자만 다르게 섞임, 테이블한글명이 행마다 다름 | 하나로 생성 |
+
+**참고** — `int` → `integer` 표기 통일, decimal Scale 빈칸 → 0, Sort 가 연속되지 않음, Length/FK_YN 은 DDL 에 안 씀,
+`time`/`timestamp with time zone`/`uuid` 는 Presto 버전 지원 확인, 복합 타입(`array(...)` 등)
+
+## 옵션
+
+| 컴포넌트 | 옵션 | 설명 |
+|---|---|---|
+| 검증 | 스키마 | 엑셀에 Schema 가 없을 때 |
+| | 공통 적재 컬럼과 겹치는지 확인 | DDL 에서 공통 적재 컬럼을 붙일 때 켜기 |
+| | 오류 N건 이상이면 중단 | 기본 `0`(중단 안 함). `1` 이면 오류가 1건이라도 있을 때 노드가 에러로 멈춤 |
+| DDL | 카탈로그 / 스키마 | 예) `iceberg_data` / `bronze` |
+| | 오류 있는 테이블은 제외 | 기본 켜짐. 끄면 오류 컬럼만 빼고 생성 (`-- 주의:` 주석) |
+| | 공통 적재 컬럼 추가 | **맨 앞에** `btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar` (기본 꺼짐) |
+| | (고급) Nullable = N 이면 NOT NULL | 기본 꺼짐. Presto Iceberg 의 NOT NULL 지원을 확인한 뒤 켜기 |
+| | (고급) 컬럼한글명 COMMENT, IF NOT EXISTS, 파일 포맷, 추가 테이블 속성 | 속성 예) `partitioning=ARRAY['base_dt']`, `format_version=2` |
+
+## 결과 예
+
+```
+❌ 테이블 2개 / 컬럼 5개 검증 · 오류 1 · 경고 2 · 참고 2 · 오류 있는 테이블 1개
+
+[오류] 1건
+- 6행 bronze.brz_cust.grade: 'smallint': Presto Iceberg 타입이 아님 → integer
+
+[경고] 2건
+- 3행 bronze.brz_order.order_amt: decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용
+- 4행 bronze.brz_order.Order_Dt: 컬럼명 'Order_Dt' 에 대문자 → 소문자 'order_dt' 로 생성
+```
+
+```sql
+-- PK: order_id (Iceberg/Presto 는 PK 제약 미지원, 참고용)
+CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
+    order_id bigint,
+    cust_nm varchar,
+    order_amt decimal(18,2)
+)
+WITH (
+    format = 'PARQUET'
+);
+```
+
+## 개발
+
+```
+bronzeddl/core.py                                검증 + DDL 로직 (표준 라이브러리)
+langflow_component/bronze/*_template.py          컴포넌트 클래스 (개발용)
+langflow_component/bronze/Bronze_*.py            Langflow 에 붙여 넣는 파일 (자동 생성)
+tools/build_bronze_component.py                  생성. 확인만: --check
+tests/test_bronze.py                             python -m unittest tests.test_bronze -v
+```
