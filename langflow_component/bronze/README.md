@@ -44,7 +44,7 @@
 
 | 헤더 | 필수 | 쓰는 곳 |
 |---|---|---|
-| `Schema` | | 스키마. 비어 있으면 옵션의 스키마 |
+| `Schema` | ✔ | 스키마. 비어 있으면 그 테이블은 오류 |
 | `Table` | ✔ | 테이블명 |
 | `Column` | ✔ | 컬럼명 |
 | `Sort` | | 컬럼 순서. 테이블의 모든 컬럼에 정수가 있으면 이 순서로 DDL 생성, 아니면 엑셀 행 순서 |
@@ -67,8 +67,8 @@
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision(과 Length) 없음, Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자, 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
-| 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), DDL 에서 공통 적재 컬럼을 붙일 때 이름이 겹침 |
-| 누락 | Table/Column/DataType 빈칸, 필수 헤더 없음 |
+| 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 (DDL 에서만 확인) |
+| 누락 | Schema/Table/Column/DataType 빈칸, 필수 헤더 없음 |
 
 **경고** — 자동으로 고치거나 그대로 생성
 
@@ -93,11 +93,12 @@
 | 컴포넌트 | 옵션 | 설명 |
 |---|---|---|
 | 검증 | (없음) | Parse File 결과만 연결. 스키마는 엑셀의 Schema 열을 씀 |
-| DDL | 카탈로그 / 스키마 | 예) `iceberg_data` / `bronze` |
+| DDL | 카탈로그 | 예) `iceberg_data`. 스키마는 엑셀의 Schema 열만 씀 |
 | | 오류 있는 테이블은 제외 | 기본 켜짐. 끄면 오류 컬럼만 빼고 생성 (`-- 주의:` 주석) |
-| | 공통 적재 컬럼 추가 | **맨 앞에** `btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar` (기본 꺼짐) |
+| | base_dt 파티션 | 기본 켜짐. `partitioning = ARRAY['base_dt']` 추가 |
+| | (옵션 없음) 시스템 컬럼 | 모든 테이블 **맨 앞에** `btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar` 를 항상 추가 |
 | | (고급) Nullable = N 이면 NOT NULL | 기본 꺼짐. Presto Iceberg 의 NOT NULL 지원을 확인한 뒤 켜기 |
-| | (고급) 컬럼한글명 COMMENT, IF NOT EXISTS, 파일 포맷, 추가 테이블 속성 | 속성 예) `partitioning=ARRAY['base_dt']`, `format_version=2` |
+| | (고급) 컬럼한글명 COMMENT, IF NOT EXISTS, 파일 포맷, 추가 테이블 속성 | 속성 예) `format_version=2`. 여기에 `partitioning` 을 적으면 base_dt 파티션 대신 씀 |
 
 ## 결과 예
 
@@ -122,12 +123,17 @@
 ```sql
 -- PK: order_id (Iceberg/Presto 는 PK 제약 미지원, 참고용)
 CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
+    btch_id varchar,
+    base_dt date,
+    ld_dtm timestamp,
+    src_sys_cd varchar,
     order_id bigint,
     cust_nm varchar,
     order_amt decimal(18,2)
 )
 WITH (
-    format = 'PARQUET'
+    format = 'PARQUET',
+    partitioning = ARRAY['base_dt']
 );
 ```
 

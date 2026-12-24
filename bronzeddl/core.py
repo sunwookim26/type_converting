@@ -479,7 +479,8 @@ def _display(schema, table):
     return f"{schema}.{table}" if schema else table
 
 
-def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=False, first_row_no=2):
+def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=False, first_row_no=2,
+                  require_schema=False):
     """행(dict) 목록 검증 → Result"""
     res = Result()
     rows = [r for r in (rows or []) if isinstance(r, dict)]
@@ -569,6 +570,10 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
                 and any(o.row_no in range(a + 1, b) and o.table_key != key for o in res.columns)]
         if gaps:
             res.add(INFO, gaps[0], disp, "", "", "같은 테이블이 엑셀에서 떨어진 위치에 다시 나옴 (순서는 입력 순서대로)")
+        if require_schema and not cols[0].schema:
+            res.add(ERROR, first, disp, "", "", "Schema 가 비어 있음 → 테이블 제외")
+            for c in cols:
+                c.ok = False
         # Sort
         if "sort" in hm:
             sorts = [c.sort for c in cols]
@@ -642,7 +647,8 @@ def parse_properties(txt):
 
 class DDLOptions:
     def __init__(self, catalog="", schema="", if_not_exists=True, file_format="PARQUET", table_properties="",
-                 skip_error_tables=True, audit_columns=False, column_comment=True, not_null=False):
+                 skip_error_tables=True, audit_columns=False, column_comment=True, not_null=False,
+                 partition_by_base_dt=False, require_schema=False):
         self.catalog = (catalog or "").strip()
         self.schema = (schema or "").strip()
         self.if_not_exists = if_not_exists
@@ -652,6 +658,8 @@ class DDLOptions:
         self.audit_columns = audit_columns
         self.column_comment = column_comment
         self.not_null = not_null
+        self.partition_by_base_dt = partition_by_base_dt      # audit_columns 를 켰을 때만 적용
+        self.require_schema = require_schema
 
 
 class DDLResult:
@@ -704,14 +712,23 @@ def render_table(cols, opt):
     if opt.file_format:
         props.append(("format", sql_str(opt.file_format.upper())))
     props += [(k, v) for k, v in opt.table_properties if k.lower() != "format" or not opt.file_format]
+    if opt.audit_columns and opt.partition_by_base_dt and "partitioning" not in {k.lower() for k, _ in props}:
+        props.append(("partitioning", "ARRAY['base_dt']"))
     if props:
         lines.append("WITH (\n" + ",\n".join(f"    {k} = {v}" for k, v in props) + "\n)")
     return "\n".join(lines) + ";"
 
 
+def _first_error(v, disp):
+    """제외 사유에 붙일 첫 오류: ' (컬럼: 내용)'"""
+    i = next((i for i in v.issues if i.level == ERROR and i.table == disp), None)
+    return f" ({i.column + ': ' if i.column else ''}{i.message})" if i else ""
+
+
 def build_ddl(rows, opt=None, header_overrides=None):
     opt = opt or DDLOptions()
-    v = validate_rows(rows, header_overrides, default_schema=opt.schema, audit_columns=opt.audit_columns)
+    v = validate_rows(rows, header_overrides, default_schema=opt.schema, audit_columns=opt.audit_columns,
+                      require_schema=opt.require_schema)
     res = DDLResult(v)
     if v.header_error:
         return res
@@ -720,10 +737,10 @@ def build_ddl(rows, opt=None, header_overrides=None):
         has_err = v.table_has_error(key)
         good = [c for c in cols if c.ok]
         if not good:
-            res.skipped.append((disp, "정상 컬럼 없음"))
+            res.skipped.append((disp, "정상 컬럼 없음" + _first_error(v, disp)))
             continue
         if has_err and opt.skip_error_tables:
-            res.skipped.append((disp, "검증 오류 있음"))
+            res.skipped.append((disp, "검증 오류 있음" + _first_error(v, disp)))
             continue
         sql = render_table(good, opt)
         if has_err:

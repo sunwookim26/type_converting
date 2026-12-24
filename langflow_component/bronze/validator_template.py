@@ -34,7 +34,7 @@ class BronzeTypeValidator(Component):
     ]
 
     def _validate(self):
-        res = validate_rows(collect_rows(self.metadata))
+        res = validate_rows(collect_rows(self.metadata), require_schema=True)
         self.status = res.header_error or res.summary()
         return res
 

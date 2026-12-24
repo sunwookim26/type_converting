@@ -161,7 +161,7 @@ class DDLTest(unittest.TestCase):
         self.assertIn("    order_dt timestamp\n)", sql)
         self.assertIn("format = 'PARQUET'", sql)
         self.assertNotIn("brz_cust", sql)                          # 오류 테이블 제외
-        self.assertEqual(res.skipped, [("bronze.brz_cust", "검증 오류 있음")])
+        self.assertEqual(res.skipped, [("bronze.brz_cust", "검증 오류 있음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)")])
 
     def test_keep_error_tables(self):
         sql = build_ddl(self.R, DDLOptions(skip_error_tables=False)).sql()
@@ -296,27 +296,46 @@ class ComponentTest(unittest.TestCase):
         self.assertTrue(got[3][2].startswith("[경고] "))
         self.assertEqual(len(got), 4)                                   # 참고 제외
 
+    def _ddl(self, metadata, **kw):
+        D = self.ns["Bronze_DDL.py"]["BronzeIcebergDDL"]
+        opt = dict(catalog="iceberg_data", skip_error_tables=True, partition_by_base_dt=True, column_comment=True,
+                   if_not_exists=True, file_format="PARQUET", table_properties="", header_mapping="", not_null=False)
+        return D(metadata=metadata, **dict(opt, **kw))
+
     def test_ddl_component(self):
         import pandas as pd
         DataFrame = self.mods["langflow.schema"].DataFrame
-        df = DataFrame(pd.DataFrame(DDLTest.R))
-        D = self.ns["Bronze_DDL.py"]["BronzeIcebergDDL"]
-        d = D(metadata=[df], catalog="iceberg_data", schema_name="bronze", skip_error_tables=True,
-              audit_columns=False, column_comment=True, if_not_exists=True, file_format="PARQUET",
-              table_properties="", header_mapping="", not_null=False)
+        bad = rows(["bronze", "brz_cust", "grade", 1, "N", "N", "Y", "smallint", None, None, None],
+                   ["bronze", "brz_dup", "base_dt", 1, "N", "N", "Y", "date", None, None, None],
+                   ["bronze", "brz_dup", "id", 2, "N", "N", "Y", "integer", None, None, None],
+                   [None, "brz_nosch", "id", 1, "N", "N", "Y", "integer", None, None, None], headers=NEW_H)
+        d = self._ddl([DataFrame(pd.DataFrame(LogicalDesignHeaderTest.R + bad))])
         sql = d.build_sql().text
-        self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (", sql)
-        self.assertNotIn("brz_cust", sql)
-        self.assertIn("DDL 1개 생성", d.status)
-        self.assertEqual(list(d.build_tables()["결과"]), ["생성", "제외: 검증 오류 있음"])
+        self.assertEqual(sql.count("CREATE TABLE"), 1)
+        self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (\n    btch_id varchar,\n    base_dt date,\n"
+                      "    ld_dtm timestamp,\n    src_sys_cd varchar,\n    order_id bigint,", sql)
+        self.assertIn("    format = 'PARQUET',\n    partitioning = ARRAY['base_dt']\n", sql)
+        res = list(d.build_tables()["결과"])
+        self.assertEqual(res[0], "생성")
+        self.assertIn("smallint", res[1])
+        self.assertIn("base_dt: 공통 적재 컬럼과 이름이 같음", res[2])
+        self.assertIn("Schema 가 비어 있음", res[3])
+        names = [i.name for i in type(d).inputs]
+        self.assertNotIn("schema_name", names)
+        self.assertNotIn("audit_columns", names)
+
+    def test_partition_option(self):
+        import pandas as pd
+        df = self.mods["langflow.schema"].DataFrame(pd.DataFrame(LogicalDesignHeaderTest.R))
+        self.assertNotIn("partitioning", self._ddl([df], partition_by_base_dt=False).build_sql().text)
+        sql = self._ddl([df], table_properties="partitioning=ARRAY['order_id']").build_sql().text
+        self.assertEqual(sql.count("partitioning"), 1)
+        self.assertIn("ARRAY['order_id']", sql)
 
     def test_message_input_and_header_error(self):
         Message = self.mods["langflow.schema.message"].Message
-        D = self.ns["Bronze_DDL.py"]["BronzeIcebergDDL"]
-        d = D(metadata=Message(text="테이블명\t컬럼명\t데이터타입\nbrz_a\tid\tbigint"), catalog="", schema_name="",
-              skip_error_tables=True, audit_columns=False, column_comment=True, if_not_exists=True,
-              file_format="PARQUET", table_properties="", header_mapping="")
-        self.assertIn("CREATE TABLE IF NOT EXISTS brz_a (\n    id bigint\n)", d.build_sql().text)
+        d = self._ddl(Message(text="Schema\t테이블명\t컬럼명\t데이터타입\nbronze\tbrz_a\tid\tbigint"), catalog="")
+        self.assertIn("CREATE TABLE IF NOT EXISTS bronze.brz_a (\n    btch_id varchar,", d.build_sql().text)
         d.metadata = Message(text="a,b\n1,2")
         self.assertTrue(d.build_sql().text.startswith("-- 필수 헤더가 없음"))
 

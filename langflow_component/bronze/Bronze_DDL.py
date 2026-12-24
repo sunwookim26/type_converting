@@ -495,7 +495,8 @@ def _display(schema, table):
     return f"{schema}.{table}" if schema else table
 
 
-def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=False, first_row_no=2):
+def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=False, first_row_no=2,
+                  require_schema=False):
     """행(dict) 목록 검증 → Result"""
     res = Result()
     rows = [r for r in (rows or []) if isinstance(r, dict)]
@@ -585,6 +586,10 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
                 and any(o.row_no in range(a + 1, b) and o.table_key != key for o in res.columns)]
         if gaps:
             res.add(INFO, gaps[0], disp, "", "", "같은 테이블이 엑셀에서 떨어진 위치에 다시 나옴 (순서는 입력 순서대로)")
+        if require_schema and not cols[0].schema:
+            res.add(ERROR, first, disp, "", "", "Schema 가 비어 있음 → 테이블 제외")
+            for c in cols:
+                c.ok = False
         # Sort
         if "sort" in hm:
             sorts = [c.sort for c in cols]
@@ -658,7 +663,8 @@ def parse_properties(txt):
 
 class DDLOptions:
     def __init__(self, catalog="", schema="", if_not_exists=True, file_format="PARQUET", table_properties="",
-                 skip_error_tables=True, audit_columns=False, column_comment=True, not_null=False):
+                 skip_error_tables=True, audit_columns=False, column_comment=True, not_null=False,
+                 partition_by_base_dt=False, require_schema=False):
         self.catalog = (catalog or "").strip()
         self.schema = (schema or "").strip()
         self.if_not_exists = if_not_exists
@@ -668,6 +674,8 @@ class DDLOptions:
         self.audit_columns = audit_columns
         self.column_comment = column_comment
         self.not_null = not_null
+        self.partition_by_base_dt = partition_by_base_dt      # audit_columns 를 켰을 때만 적용
+        self.require_schema = require_schema
 
 
 class DDLResult:
@@ -720,14 +728,23 @@ def render_table(cols, opt):
     if opt.file_format:
         props.append(("format", sql_str(opt.file_format.upper())))
     props += [(k, v) for k, v in opt.table_properties if k.lower() != "format" or not opt.file_format]
+    if opt.audit_columns and opt.partition_by_base_dt and "partitioning" not in {k.lower() for k, _ in props}:
+        props.append(("partitioning", "ARRAY['base_dt']"))
     if props:
         lines.append("WITH (\n" + ",\n".join(f"    {k} = {v}" for k, v in props) + "\n)")
     return "\n".join(lines) + ";"
 
 
+def _first_error(v, disp):
+    """제외 사유에 붙일 첫 오류: ' (컬럼: 내용)'"""
+    i = next((i for i in v.issues if i.level == ERROR and i.table == disp), None)
+    return f" ({i.column + ': ' if i.column else ''}{i.message})" if i else ""
+
+
 def build_ddl(rows, opt=None, header_overrides=None):
     opt = opt or DDLOptions()
-    v = validate_rows(rows, header_overrides, default_schema=opt.schema, audit_columns=opt.audit_columns)
+    v = validate_rows(rows, header_overrides, default_schema=opt.schema, audit_columns=opt.audit_columns,
+                      require_schema=opt.require_schema)
     res = DDLResult(v)
     if v.header_error:
         return res
@@ -736,10 +753,10 @@ def build_ddl(rows, opt=None, header_overrides=None):
         has_err = v.table_has_error(key)
         good = [c for c in cols if c.ok]
         if not good:
-            res.skipped.append((disp, "정상 컬럼 없음"))
+            res.skipped.append((disp, "정상 컬럼 없음" + _first_error(v, disp)))
             continue
         if has_err and opt.skip_error_tables:
-            res.skipped.append((disp, "검증 오류 있음"))
+            res.skipped.append((disp, "검증 오류 있음" + _first_error(v, disp)))
             continue
         sql = render_table(good, opt)
         if has_err:
@@ -814,7 +831,7 @@ def header_overrides(value) -> dict:
 class BronzeIcebergDDL(Component):
     display_name = "Bronze Iceberg DDL"
     description = ("Bronze 논리설계 엑셀(Parse File 결과)로 Iceberg(Presto) CREATE TABLE 문을 만든다. "
-                   "Sort 순서로 컬럼을 놓고, 검증을 같이 돌려 오류 테이블/컬럼은 제외한다.")
+                   "시스템 컬럼 4개를 맨 앞에 넣고 Sort 순서로 컬럼을 놓는다. 검증을 같이 돌려 오류 테이블/컬럼은 제외한다.")
     icon = "table"
     name = "BronzeIcebergDDL"
 
@@ -829,19 +846,17 @@ class BronzeIcebergDDL(Component):
         ),
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data Iceberg 카탈로그 이름 (비우면 생략)"),
-        MessageTextInput(name="schema_name", display_name="스키마", value="",
-                         info="엑셀에 Schema 가 없을 때 쓸 스키마 (예: bronze)"),
         BoolInput(name="skip_error_tables", display_name="오류 있는 테이블은 제외", value=True,
                   info="끄면 오류 컬럼만 빼고 나머지로 생성 (주석으로 표시)"),
-        BoolInput(name="audit_columns", display_name="공통 적재 컬럼 추가", value=False,
-                  info="맨 앞에 btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar"),
+        BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True,
+                  info="WITH 에 partitioning = ARRAY['base_dt'] 추가"),
         BoolInput(name="not_null", display_name="Nullable = N 이면 NOT NULL", value=False, advanced=True,
                   info="Presto Iceberg 의 NOT NULL 지원 여부를 확인한 뒤 켜기. 끄면 Nullable 은 DDL 에 반영 안 함"),
         BoolInput(name="column_comment", display_name="컬럼한글명을 COMMENT 로", value=True, advanced=True),
         BoolInput(name="if_not_exists", display_name="IF NOT EXISTS", value=True, advanced=True),
         MessageTextInput(name="file_format", display_name="파일 포맷", value="PARQUET", advanced=True),
         MultilineInput(name="table_properties", display_name="추가 테이블 속성", value="", advanced=True,
-                       info="한 줄에 key=value. 예) partitioning=ARRAY['base_dt']"),
+                       info="한 줄에 key=value. 예) format_version=2. partitioning 을 적으면 base_dt 파티션 대신 사용"),
         MultilineInput(name="header_mapping", display_name="헤더 매핑(JSON)", value="", advanced=True,
                        info='헤더 이름이 다를 때. 예) {"table": "TBL_NM", "column": "COL_NM", "type": "TYPE"}'),
     ]
@@ -854,12 +869,13 @@ class BronzeIcebergDDL(Component):
     def _build(self):
         opt = DDLOptions(
             catalog=getattr(self, "catalog", "") or "",
-            schema=getattr(self, "schema_name", "") or "",
             if_not_exists=bool(getattr(self, "if_not_exists", True)),
             file_format=getattr(self, "file_format", "PARQUET") or "",
             table_properties=getattr(self, "table_properties", "") or "",
             skip_error_tables=bool(getattr(self, "skip_error_tables", True)),
-            audit_columns=bool(getattr(self, "audit_columns", False)),
+            audit_columns=True,                     # 시스템 컬럼 4개는 항상 맨 앞에
+            partition_by_base_dt=bool(getattr(self, "partition_by_base_dt", True)),
+            require_schema=True,                    # 스키마는 엑셀의 Schema 열만 사용
             column_comment=bool(getattr(self, "column_comment", True)),
             not_null=bool(getattr(self, "not_null", False)),
         )
