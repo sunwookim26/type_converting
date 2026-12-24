@@ -57,31 +57,6 @@
 
 한글 헤더(테이블명, 컬럼명, 데이터타입, 순번, 길이, Null여부 …)도 인식합니다. 다른 이름이면 고급 옵션 **헤더 매핑(JSON)**: `{"table": "TBL_NM", "column": "COL_NM", "type": "TYPE", "sort": "SEQ"}`
 
-## 표준 타입 변환
-
-표준화팀 표준 타입 9개는 오류 없이 아래처럼 바뀝니다 (대소문자 무시).
-
-| 표준 타입 | DDL 타입 (Presto Iceberg) | 비고 |
-|---|---|---|
-| `char` | `varchar` | Iceberg 에 고정 길이 문자열이 없음. Length 는 안 씀 |
-| `varchar` | `varchar` | Length 는 안 씀 |
-| `date` | `date` | |
-| `integer` | `integer` | |
-| `biginteger` | `bigint` | |
-| `decimal` | `decimal(p,s)` | Precision 필요. 비어 있으면 Length 를 Precision 으로 (경고), 둘 다 없으면 오류 |
-| `binary` | `varbinary` | Iceberg 의 binary 를 Presto 에서는 varbinary 로 적음 |
-| `timestamp` | `timestamp` | |
-| `time` | `time` | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |
-
-이름이 바뀌는 `char`, `biginteger`, `binary` 는 검증 결과의 **참고** 에 변환 내용이 나옵니다 (CSV 에는 안 들어감).
-
-표준은 아니지만 바꿔서 만드는 타입입니다. DDL 은 만들어지고 **경고** 로 남아 CSV 에도 나옵니다.
-
-| 타입 | DDL 타입 | 비고 |
-|---|---|---|
-| `nvarchar` | `varchar` | varchar 가 유니코드(UTF-8)를 그대로 저장 |
-| `Duration` | `integer` | 값이 정수인지, 단위(초/분/시간)가 무엇인지 확인 필요 |
-
 ## 검증 내용
 
 **오류** — 해당 컬럼(기본: 테이블 전체)을 DDL 에서 제외
@@ -165,3 +140,24 @@ langflow_component/bronze/Bronze_*.py            Langflow 에 붙여 넣는 파�
 tools/build_bronze_component.py                  생성. 확인만: --check
 tests/test_bronze.py                             python -m unittest tests.test_bronze -v
 ```
+
+## 타입 변환표
+
+엑셀 `DataType` → DDL 타입 (Presto Iceberg). 대소문자는 구분하지 않습니다.
+
+| 엑셀 타입 | DDL 타입 | 표준 타입 | 비고 |
+|---|---|---|---|
+| `char` | `varchar` | ✔ | Iceberg 에 고정 길이 문자열이 없음. Length 는 안 씀 |
+| `varchar` | `varchar` | ✔ | Length 는 안 씀 |
+| `date` | `date` | ✔ | |
+| `integer` | `integer` | ✔ | |
+| `biginteger` | `bigint` | ✔ | |
+| `decimal` | `decimal(p,s)` | ✔ | p 는 정수+소수 전체 자릿수 (최대 38). Precision 이 비면 Length 를 사용 (경고), 둘 다 없으면 오류 |
+| `binary` | `varbinary` | ✔ | Iceberg 의 binary 를 Presto 에서는 varbinary 로 적음 |
+| `timestamp` | `timestamp` | ✔ | |
+| `time` | `time` | ✔ | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |
+| `nvarchar` | `varchar` | | 경고. varchar 가 유니코드(UTF-8)를 그대로 저장 |
+| `Duration` | `integer` | | 경고. 값이 정수인지, 단위(초/분/시간)가 무엇인지 확인 필요 |
+
+- 이름이 바뀌는 표준 타입(`char`, `biginteger`, `binary`)은 검증 결과의 **참고** 에만 나옵니다 (CSV 에는 안 들어감).
+- 표준이 아닌 `nvarchar`, `Duration` 은 DDL 은 만들어지고 **경고** 로 남아 CSV 에도 나옵니다.
