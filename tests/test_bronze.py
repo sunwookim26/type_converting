@@ -53,7 +53,7 @@ class TypeTest(unittest.TestCase):
         self.ok("double precision", "double", level=WARN)
 
     def test_not_presto_or_iceberg(self):
-        for raw, hint in [("string", "varchar"), ("char(10)", "varchar"), ("nvarchar", "varchar"),
+        for raw, hint in [("string", "varchar"), ("nvarchar", "varchar"),
                           ("smallint", "integer"), ("tinyint", "integer"), ("float", "real"), ("number", "decimal"),
                           ("numeric(10,2)", "decimal"), ("datetime", "timestamp"), ("bool", "boolean"),
                           ("timestamptz", "timestamp with time zone"), ("blob", "varbinary"), ("json", "varchar")]:
@@ -379,6 +379,35 @@ class LogicalDesignHeaderTest(unittest.TestCase):
         self.assertEqual([c["Column"] for c in clean], ["order_id", "cust_nm", "order_amt"])
         self.assertEqual([c["Nullable"] for c in clean], ["N", "Y", "Y"])
         self.assertIn("order_id bigint NOT NULL", build_ddl(clean, DDLOptions(not_null=True)).sql())
+
+
+class StandardTypeTest(unittest.TestCase):
+    """표준화팀 표준 타입 9개 → Presto Iceberg 타입"""
+
+    STD = [("char", 10, None, None, "varchar"), ("varchar", 100, None, None, "varchar"),
+           ("date", None, None, None, "date"), ("integer", None, None, None, "integer"),
+           ("decimal", None, 18, 2, "decimal(18,2)"), ("biginteger", None, None, None, "bigint"),
+           ("binary", 16, None, None, "varbinary"), ("timestamp", None, None, None, "timestamp"),
+           ("time", None, None, None, "time")]
+
+    def test_all_converted(self):
+        for case in (str.lower, str.upper):
+            r = rows(*[["bronze", "t", "c%d" % i, i, "N", "N", "Y", case(ty), ln, p, s]
+                       for i, (ty, ln, p, s, _) in enumerate(self.STD, 1)], headers=NEW_H)
+            res = validate_rows(r)
+            self.assertEqual((res.count(ERROR), res.count(WARN)), (0, 0), levels(res))
+            sql = build_ddl(r).sql()
+            for i, x in enumerate(self.STD, 1):
+                self.assertRegex(sql, r"(?m)^    c%d %s,?$" % (i, x[4].replace("(", r"\(").replace(")", r"\)")))
+
+    def test_length_in_parentheses(self):
+        self.assertEqual(validate_type("char(10)")[0], "varchar")
+        self.assertEqual(validate_type("binary(16)")[0], "varbinary")
+        self.assertIsNone(validate_type("biginteger(20)")[0])
+
+    def test_non_standard_still_error(self):
+        for raw in ("nvarchar", "datetime", "smallint", "number"):
+            self.assertIsNone(validate_type(raw)[0], raw)
 
 
 if __name__ == "__main__":

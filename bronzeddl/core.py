@@ -149,7 +149,7 @@ def check_name(name, kind):
 # -----------------------------------------------------------------------------------
 # Presto 에는 있지만 Iceberg 에 없거나, Presto 표기가 아닌 흔한 값 → (수준, 바꿀 타입, 설명)
 NOT_PRESTO = {
-    "string": "varchar", "text": "varchar", "char": "varchar", "character": "varchar", "nchar": "varchar",
+    "string": "varchar", "text": "varchar", "character": "varchar", "nchar": "varchar",
     "nvarchar": "varchar", "varchar2": "varchar", "nvarchar2": "varchar", "clob": "varchar", "nclob": "varchar",
     "character varying": "varchar", "long varchar": "varchar",
     "tinyint": "integer", "smallint": "integer", "byte": "integer", "short": "integer",
@@ -159,10 +159,15 @@ NOT_PRESTO = {
     "bool": "boolean", "bit": "boolean",
     "datetime": "timestamp", "datetime2": "timestamp", "smalldatetime": "timestamp",
     "timestamptz": "timestamp with time zone", "timestamp_ntz": "timestamp", "timestamp_ltz": "timestamp with time zone",
-    "binary": "varbinary", "blob": "varbinary", "bytea": "varbinary", "raw": "varbinary", "image": "varbinary",
+    "blob": "varbinary", "bytea": "varbinary", "raw": "varbinary", "image": "varbinary",
     "json": "varchar", "xml": "varchar",
 }
 COMPLEX = ("array", "map", "row")
+
+# 표준화팀 표준 타입 중 Presto Iceberg 와 이름이 다른 것 → 자동 변환 (오류 아님)
+# 표준 타입: char, varchar, date, integer, decimal, biginteger, binary, timestamp, time
+# 나머지(varchar, date, integer, decimal, timestamp, time)는 이름이 같아 그대로 쓴다.
+STANDARD_TYPES = {"char": "varchar", "biginteger": "bigint", "binary": "varbinary"}
 
 
 def to_int(v):
@@ -220,6 +225,11 @@ def validate_type(raw, precision=None, scale=None, length=None):
     def ignore_ps():
         if p_col not in (None, "bad") or s_col not in (None, "bad"):
             msgs.append((INFO, f"{base} 는 Precision/Scale 을 쓰지 않음 → 무시"))
+
+    if base in STANDARD_TYPES:
+        if base == "biginteger" and arg_list:
+            return None, msgs + [(ERROR, f"'{raw}': biginteger 는 괄호 인자를 받지 않음")]
+        return STANDARD_TYPES[base], msgs + [(INFO, f"표준 타입 {t} → {STANDARD_TYPES[base]} 로 변환")]
 
     if base in NOT_PRESTO:
         return None, msgs + [(ERROR, f"'{raw}': Presto Iceberg 타입이 아님 → {NOT_PRESTO[base]}")]

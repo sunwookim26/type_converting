@@ -57,13 +57,31 @@
 
 한글 헤더(테이블명, 컬럼명, 데이터타입, 순번, 길이, Null여부 …)도 인식합니다. 다른 이름이면 고급 옵션 **헤더 매핑(JSON)**: `{"table": "TBL_NM", "column": "COL_NM", "type": "TYPE", "sort": "SEQ"}`
 
+## 표준 타입 변환
+
+표준화팀 표준 타입 9개는 오류 없이 아래처럼 바뀝니다 (대소문자 무시).
+
+| 표준 타입 | DDL 타입 (Presto Iceberg) | 비고 |
+|---|---|---|
+| `char` | `varchar` | Iceberg 에 고정 길이 문자열이 없음. Length 는 안 씀 |
+| `varchar` | `varchar` | Length 는 안 씀 |
+| `date` | `date` | |
+| `integer` | `integer` | |
+| `biginteger` | `bigint` | |
+| `decimal` | `decimal(p,s)` | Precision 필요. 비어 있으면 Length 를 Precision 으로 (경고), 둘 다 없으면 오류 |
+| `binary` | `varbinary` | Iceberg 의 binary 를 Presto 에서는 varbinary 로 적음 |
+| `timestamp` | `timestamp` | |
+| `time` | `time` | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |
+
+이름이 바뀌는 `char`, `biginteger`, `binary` 는 검증 결과의 **참고** 에 변환 내용이 나옵니다 (CSV 에는 안 들어감).
+
 ## 검증 내용
 
 **오류** — 해당 컬럼(기본: 테이블 전체)을 DDL 에서 제외
 
 | 구분 | 내용 |
 |---|---|
-| 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`char`/`nvarchar`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
+| 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision(과 Length) 없음, Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자, 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
