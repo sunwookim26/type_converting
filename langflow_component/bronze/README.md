@@ -2,6 +2,7 @@
 
 > **붙여 넣을 파일**
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
+> - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
 > - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
 > - 파일 저장은 기존 [`../DDL_SaveFile.py`](../DDL_SaveFile.py) 를 그대로 씁니다.
 >
@@ -13,7 +14,7 @@
 ```
 ① 검증 (설정 없음, Parse File 만 연결)
 [Parse File] ──▶ [Bronze 데이터타입 검증] ──(검증 결과)──▶ [Chat Output]
-                                          └─(문제 목록)──▶ [Chat Output] (선택)
+                                          └─(문제 목록)──▶ [Bronze 검증 결과 CSV] ──(저장 결과)──▶ [Chat Output]
 
 ② DDL
 [Parse File] ──▶ [Bronze Iceberg DDL] ──(DDL)──▶ [DDL 파일 저장]
@@ -22,6 +23,20 @@
 
 - DDL 컴포넌트도 안에서 같은 검증을 하므로 Parse File 에 바로 연결합니다. 오류가 있는 테이블은 DDL 에서 빠집니다.
 - 입력은 DataFrame / Data / Message(CSV·TSV·마크다운 표 텍스트) 모두 받습니다.
+
+### 검증 결과 CSV
+
+`Bronze 검증 결과 CSV` 는 검증의 **문제 목록** 을 받아 3열 CSV 로 저장합니다 (엑셀에서 한글이 안 깨지는 UTF-8 BOM).
+
+| 테이블 | 컬럼 | 오류사유 |
+|---|---|---|
+| brz_cust | grade | 'smallint': Presto Iceberg 타입이 아님 → integer |
+| brz_cust | | 정상 컬럼이 하나도 없음 → 테이블 제외 |
+| brz_order | order_amt | [경고] decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용 |
+
+- 오류 먼저, 그다음 경고 (`[경고]` 를 앞에 붙임). 참고는 넣지 않습니다.
+- 테이블명에는 스키마를 붙이지 않습니다. 테이블 전체 문제는 컬럼이 빈칸입니다.
+- 저장 폴더는 Langflow 가 돌아가는 PC 기준 (기본 `Downloads/langflow_ddl`), 파일 이름 뒤에 날짜·시간을 붙여 덮어쓰지 않습니다.
 
 ## 엑셀 형식
 

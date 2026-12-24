@@ -270,6 +270,32 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual([o.name for o in V.outputs], ["report", "issues"])
         self.assertEqual([i.name for i in V.inputs], ["metadata"])
 
+    def test_validation_csv(self):
+        import csv as _csv
+        import tempfile
+        import pandas as pd
+        DataFrame = self.mods["langflow.schema"].DataFrame
+        df = DataFrame(pd.DataFrame(LogicalDesignHeaderTest.R + rows(
+            ["bronze", "brz_cust", "grade", 1, "N", "N", "Y", "smallint", None, None, None], headers=NEW_H)))
+        issues = self.ns["Bronze_Validator.py"]["BronzeTypeValidator"](metadata=[df]).build_issues()
+        path = os.path.join(ROOT, "langflow_component", "bronze", "Bronze_ValidationCSV.py")
+        ns = {"__name__": "lf_csv"}
+        with open(path, encoding="utf-8") as fh:
+            exec(compile(fh.read(), path, "exec"), ns)
+        with tempfile.TemporaryDirectory() as d:
+            c = ns["BronzeValidationCSV"](issues=[issues], folder=d, file_name="v.csv", add_timestamp=False)
+            msg = c.save().text
+            self.assertIn("오류 2건, 경고 1건", msg)
+            with open(os.path.join(d, "v.csv"), encoding="utf-8-sig", newline="") as f:
+                got = list(_csv.reader(f))
+        self.assertEqual(got[0], ["테이블", "컬럼", "오류사유"])
+        self.assertEqual(got[1][:2], ["brz_cust", "grade"])
+        self.assertIn("smallint", got[1][2])
+        self.assertEqual(got[2], ["brz_cust", "", "정상 컬럼이 하나도 없음 → 테이블 제외"])
+        self.assertEqual(got[3][:2], ["brz_order", "order_amt"])
+        self.assertTrue(got[3][2].startswith("[경고] "))
+        self.assertEqual(len(got), 4)                                   # 참고 제외
+
     def test_ddl_component(self):
         import pandas as pd
         DataFrame = self.mods["langflow.schema"].DataFrame
