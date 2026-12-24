@@ -53,7 +53,7 @@ class TypeTest(unittest.TestCase):
         self.ok("double precision", "double", level=WARN)
 
     def test_not_presto_or_iceberg(self):
-        for raw, hint in [("string", "varchar"), ("nvarchar", "varchar"),
+        for raw, hint in [("string", "varchar"), 
                           ("smallint", "integer"), ("tinyint", "integer"), ("float", "real"), ("number", "decimal"),
                           ("numeric(10,2)", "decimal"), ("datetime", "timestamp"), ("bool", "boolean"),
                           ("timestamptz", "timestamp with time zone"), ("blob", "varbinary"), ("json", "varchar")]:
@@ -406,8 +406,16 @@ class StandardTypeTest(unittest.TestCase):
         self.assertIsNone(validate_type("biginteger(20)")[0])
 
     def test_non_standard_still_error(self):
-        for raw in ("nvarchar", "datetime", "smallint", "number"):
+        for raw in ("nvarchar2", "datetime", "smallint", "number"):
             self.assertIsNone(validate_type(raw)[0], raw)
+
+    def test_non_standard_converted_with_warning(self):
+        for raw, to in (("nvarchar", "varchar"), ("NVARCHAR(100)", "varchar"), ("Duration", "integer")):
+            t, msgs = validate_type(raw)
+            self.assertEqual((t, [m[0] for m in msgs]), (to, [WARN]), raw)
+        r = rows(["bronze", "t", "nm", 1, "N", "N", "Y", "nvarchar", 100, None, None],
+                 ["bronze", "t", "run_time", 2, "N", "N", "Y", "Duration", None, None, None], headers=NEW_H)
+        self.assertIn("    nm varchar,\n    run_time integer\n)", build_ddl(r).sql())
 
 
 if __name__ == "__main__":
