@@ -160,7 +160,7 @@ class CheckerComponentTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mods = td._install_fake_langflow()
         cls.ns = {}
-        for fname in ("raw/DDL_Checker.py", "raw/DDL_MSSQL_2019.py", "DDL_SaveFile.py"):
+        for fname in ("raw/DDL_Checker.py", "raw/DDL_MSSQL_2019.py", "DDL_SaveToSql.py"):
             path = os.path.join(ROOT, "langflow_component", fname)
             with open(path, encoding="utf-8") as f:
                 ns = {"__name__": "lf_" + fname[:-3]}
@@ -200,7 +200,7 @@ class CheckerComponentTest(unittest.TestCase):
         import tempfile
         Message = self.mods["langflow.schema.message"].Message
         DataFrame = self.mods["langflow.schema"].DataFrame
-        Save = self.ns["DDL_SaveFile.py"]["SaveDDLFile"]
+        Save = self.ns["DDL_SaveToSql.py"]["SaveDDLFile"]
         ddl = "-- 총 테이블 1개\nCREATE TABLE IF NOT EXISTS raw_x.abc.t (\n    a integer COMMENT '한글'\n);"
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "sub")

@@ -2,7 +2,7 @@
 
 사용법: Langflow 에서 Custom Component 를 추가하고 Code 창 내용을 지운 뒤 이 파일 내용을 통째로 붙여 넣고
         Check & Save.
-연결  : Parse File → 이 컴포넌트의 '설계 데이터' → DDL 출력을 'DDL 파일 저장'(DDL_SaveFile.py)의 '저장할 텍스트'로
+연결  : Parse File → 이 컴포넌트의 '설계 데이터' → DDL 출력을 'DDL 파일 저장'(DDL_SaveToSql.py)의 '저장할 텍스트'로
 출력  : DDL(텍스트), 생성 결과(표)
 
 수정은 bronzeddl/core.py, langflow_component/bronze/*_template.py 에서 하고

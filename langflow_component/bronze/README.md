@@ -4,7 +4,7 @@
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
 > - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
 > - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
-> - 파일 저장은 기존 [`../DDL_SaveFile.py`](../DDL_SaveFile.py) 를 그대로 씁니다.
+> - 파일 저장은 기존 [`../DDL_SaveToSql.py`](../DDL_SaveToSql.py) 를 그대로 씁니다.
 >
 > 각각 Langflow **Custom Component** 를 추가하고 Code 창 내용을 지운 뒤 통째로 붙여 넣고 **Check & Save**.
 > 표준 라이브러리만 사용합니다. `*_template.py`, `common_template.py` 는 개발용이라 붙여 넣지 않습니다.

@@ -16,7 +16,7 @@ TARGETS = [
     ("Bronze_Validator.py", "validator_template.py", "Bronze 데이터타입 검증",
      "Parse File → 이 컴포넌트의 '설계 엑셀'\n출력  : 검증 결과(텍스트), 문제 목록(표), 정리된 데이터(표)"),
     ("Bronze_DDL.py", "ddl_template.py", "Bronze Iceberg DDL",
-     "Parse File → 이 컴포넌트의 '설계 데이터' → DDL 출력을 'DDL 파일 저장'(DDL_SaveFile.py)의 '저장할 텍스트'로\n"
+     "Parse File → 이 컴포넌트의 '설계 데이터' → DDL 출력을 'DDL 파일 저장'(DDL_SaveToSql.py)의 '저장할 텍스트'로\n"
      "출력  : DDL(텍스트), 생성 결과(표)"),
 ]
 
