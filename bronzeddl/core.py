@@ -127,6 +127,20 @@ MAX_NAME_LEN = 128
 AUDIT_COLUMNS = [("btch_id", "varchar"), ("base_dt", "date"), ("ld_dtm", "timestamp"), ("src_sys_cd", "varchar")]
 
 
+def schema_problem(name):
+    """스키마명을 그대로 쓰기 어려운 이유 → (DDL 주석 문구, 검증 문구). 문제가 없으면 None.
+    설계 단계라 테이블을 빼지 않고, 따옴표로 감싸 만든 뒤 주석으로 알린다."""
+    if _HANGUL.search(name):
+        return "영문 선언 필요", "에 한글이 있음 → 영문 선언 필요"
+    if re.match(r"^[0-9]", name):
+        return "수정 필요 (숫자로 시작)", "이 숫자로 시작 → 수정 필요"
+    if not _NAME_OK.match(name):
+        return "공백/특수문자 수정 필요", "에 공백/특수문자가 있음 → 수정 필요"
+    if name.upper() in PRESTO_RESERVED:
+        return "수정 필요 (Presto 예약어)", "는 Presto 예약어 → 수정 필요"
+    return None
+
+
 def check_name(name, kind):
     """→ [(수준, 메시지)]"""
     out = []
@@ -390,6 +404,7 @@ class Result:
         self.columns = []          # 모든 행 (ok=False 포함)
         self.no_column = OrderedDict()   # 테이블 키 → [(행, 스키마, 테이블)] 컬럼명이 빈 행
         self.no_table = []         # [(행, 컬럼)] 테이블명이 빈 행
+        self.table_error = {}      # 테이블 키 → 테이블 전체를 빼는 이유 (테이블명 오류)
         self.header_error = ""
 
     def add(self, level, row_no, table, column, value, message):
@@ -523,7 +538,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         if all(is_blank(v) for v in r.values()):
             continue
         table, column, raw_type = text(get(r, "table")), text(get(r, "column")), text(get(r, "type"))
-        schema = text(get(r, "schema"))
+        schema = re.sub(r"\s+", " ", text(get(r, "schema")))      # 칸 안의 줄바꿈도 공백으로
         if not schema and "." in table:                         # 'bronze.tbl' 형태
             schema, table = table.rsplit(".", 1)
         schema = schema or (default_schema or "")
@@ -574,17 +589,18 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
 
     # 테이블 단위
     names_seen = {}
-    hangul_schemas = OrderedDict()
+    odd_schemas = OrderedDict()                                  # 스키마명 → 테이블 수
     for key, cols in res.tables.items():
         disp = _display(cols[0].schema, cols[0].table)
         first = cols[0].row_no
         for nm, kind in ((cols[0].table, "테이블"), (cols[0].schema, "스키마")):
-            if nm and kind == "스키마" and _HANGUL.search(nm):       # 설계 단계의 한글 스키마는 막지 않고 DDL 에 주석으로 알림
-                hangul_schemas[nm] = hangul_schemas.get(nm, 0) + 1
+            if nm and kind == "스키마" and schema_problem(nm):
+                odd_schemas[nm] = odd_schemas.get(nm, 0) + 1
             elif nm:
                 for level, msg in check_name(nm, kind):
                     res.add(level, first, disp, "", nm, msg)
                     if level == ERROR:
+                        res.table_error.setdefault(key, msg)
                         for c in cols:
                             c.ok = False
         # 대소문자만 다른 테이블명 표기 혼용
@@ -636,11 +652,11 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
                 res.add(WARN, c.row_no, disp, c.column, c.raw_type, "PK 컬럼이 실수형(real/double) → 비교·MERGE 오차 주의")
             if c.pk and c.nullable is True:
                 res.add(WARN, c.row_no, disp, c.column, "Y", "PK 컬럼인데 Nullable = Y")
-        if key not in names_seen and not any(c.ok for c in cols):
-            res.add(ERROR, None, disp, "", "", "정상 컬럼이 하나도 없음 → 테이블 제외")
+        if key not in names_seen and key not in res.table_error and not any(c.ok for c in cols):
+            res.add(ERROR, None, disp, "", "", "정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸) → 테이블 제외")
         names_seen.setdefault(key, disp)
-    for nm, n in hangul_schemas.items():
-        res.add(WARN, None, "", "", nm, f"스키마명 '{nm}' 에 한글이 있음 → 영문 선언 필요 (테이블 {n}개)")
+    for nm, n in odd_schemas.items():
+        res.add(WARN, None, "", "", nm, f"스키마명 '{nm}' {schema_problem(nm)[1]} (테이블 {n}개)")
     return res
 
 
@@ -737,8 +753,8 @@ def render_table(cols, opt, notes=(), dropped_pks=()):
     cols = ordered(cols)
     pks = [c.column.lower() for c in cols if c.pk] + [f"{n}(제외됨)" for n in dropped_pks]
     lines.append(f"-- PK : {', '.join(pks) or '없음'}")           # Iceberg/Presto 는 PK 제약이 없어 주석으로만 남김
-    if _HANGUL.search(schema):
-        lines.append("-- ***스키마명 영문 선언 필요!!")
+    if schema and schema_problem(schema):
+        lines.append(f"-- ***스키마명 {schema_problem(schema)[0]}!!")
     lines += [_comment_line(n) for n in notes]
     lines.append(f"CREATE TABLE {'IF NOT EXISTS ' if opt.if_not_exists else ''}{full} (")
     body = []
@@ -802,6 +818,9 @@ def build_ddl(rows, opt=None, header_overrides=None):
         good = [c for c in cols if c.ok]
         if opt.require_schema and not cols[0].schema:
             res.skipped.append((disp, cols[0].schema_note or NO_SCHEMA))
+            continue
+        if key in v.table_error:
+            res.skipped.append((disp, v.table_error[key]))
             continue
         if not good:
             if all(c.missing for c in cols):

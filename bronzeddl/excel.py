@@ -152,8 +152,9 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             k = t["Table"].lower()
             spelling.setdefault(k, t["Table"])
             found = schemas.setdefault(k, [])
-            if t["Schema"] and t["Schema"] not in found:
-                found.append(t["Schema"])
+            schema = " ".join(t["Schema"].split())                   # 칸 안의 줄바꿈도 공백으로
+            if schema and schema not in found:
+                found.append(schema)
 
     comments, mapped, no_src_table, no_desc = _comments(mapping)
     rows, used, defined, no_mapping = [], {}, set(), []
@@ -190,7 +191,9 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
     no_schema = [n for k, n in used.items() if k in schemas and not schemas[k]]
     many = [f"{n}({' / '.join(schemas[k])})" for k, n in used.items() if len(schemas.get(k, [])) > 1]
     only_def = [n for k, n in spelling.items() if k not in used]
-    hangul = sorted({schemas[k][0] for k in used if len(schemas.get(k, [])) == 1 and HANGUL.search(schemas[k][0])})
+    decided = sorted({schemas[k][0] for k in used if len(schemas.get(k, [])) == 1})
+    hangul = [s for s in decided if HANGUL.search(s)]
+    odd = [s for s in decided if s not in hangul and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", s)]
     if no_table or no_schema or many:
         lines += ["", "[확인 필요] 스키마를 정할 수 없어 DDL 에서 빠지는 테이블"]
         if no_table:
@@ -207,10 +210,12 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             lines.append(f"- 원천칼럼만 있고 원천테이블이 비어 있음 {_names(no_src_table)}")
         if no_desc:
             lines.append(f"- 원천칼럼도 변환 설명도 비어 있음 {_names(no_desc)}")
-    if hangul or only_def or only_mapping or notes:
+    if hangul or odd or only_def or only_mapping or notes:
         lines += ["", "[참고]"] + [f"- {n}" for n in notes]
         if hangul:
             lines.append(f"- 한글이 들어간 스키마명 → 영문 선언 필요 {_names(hangul)}")
+        if odd:
+            lines.append(f"- 공백/특수문자가 있거나 숫자로 시작하는 스키마명 → 수정 필요 {_names(odd)}")
         if only_def:
             lines.append(f"- 테이블정의에만 있고 칼럼정의에 컬럼이 없음 {_names(only_def)}")
         if only_mapping:

@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 
 - **맨 위**: DDL 을 만들지 않은 테이블과 이유. 주제영역(대)가 빈칸이면 `스키마명 없음`, 테이블정의에 없으면 `맵핑된 스키마명 없음` 입니다.
 - **테이블마다**: 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음`, 빠진 컬럼이 PK 면 `key2(제외됨)` 으로 적습니다.
-- 스키마(주제영역(대))에 한글이 한 글자라도 있으면 `***스키마명 영문 선언 필요!!` 를 넣습니다. 스키마 이름을 영문으로 바꾼 뒤 실행하세요.
+- 스키마(주제영역(대))에 한글이 한 글자라도 있으면 `***스키마명 영문 선언 필요!!` 를, 영문이라도 공백이나 특수문자가 있으면(`Sales Order`, `S&OP`) `***스키마명 공백/특수문자 수정 필요!!` 를 넣습니다. 스키마 이름을 고친 뒤 실행하세요.
 - 뺀 컬럼은 `컬럼명 : 이유 (컬럼 제외)` 로 적습니다. 칼럼명(영문)이 없으면 엑셀 행 번호로 적습니다.
 
 ### 검증 결과 CSV
@@ -158,7 +158,7 @@ loc_rltn : 맵핑된 스키마명 없음
 | 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
-| 이름 | 한글·공백·특수문자 (한글 스키마는 경고), 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
+| 이름 | 한글·공백·특수문자, 숫자로 시작 (스키마명은 경고), Presto 예약어(`order`, `select`, `table` …) |
 | 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 |
 | 누락 | Schema/Table 빈칸, 필수 헤더 없음 |
 
@@ -171,7 +171,7 @@ loc_rltn : 맵핑된 스키마명 없음
 | 대문자 이름 `Order_Dt` | `order_dt` |
 | decimal 인데 Precision 빈칸, Length 있음 | Length 를 Precision 으로 사용 |
 | `decimal(10,2)` 인데 Precision/Scale 열은 12,2 | DataType 값 `decimal(10,2)` |
-| 스키마에 한글 | 그대로 생성하고 DDL 위에 `-- ***스키마명 영문 선언 필요!!` |
+| 스키마에 한글·공백·특수문자, 숫자로 시작, 예약어 | 따옴표로 감싸 그대로 생성하고 DDL 위에 `-- ***스키마명 ... 필요!!` |
 | Sort(속성순번)·DataType·Column 빈칸, decimal 인데 Precision 과 Length 빈칸, Sort 가 숫자가 아님 | 그 컬럼만 빼고 생성, DDL 위 주석에 적음 |
 | Sort 값 중복 | 같은 값끼리는 엑셀 행 순서 |
 | Nullable 이 Y/N 이 아님 | NULL 허용으로 봄 |

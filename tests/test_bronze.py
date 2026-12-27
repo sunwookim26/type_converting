@@ -269,7 +269,7 @@ class ComponentTest(unittest.TestCase):
         self.assertIn("오류 2", v.status)          # smallint + 정상 컬럼 없는 테이블
         issues = v.build_issues()
         self.assertIn("오류", list(issues["수준"]))
-        self.assertIn("- brz_cust : 정상 컬럼이 하나도 없음", report)
+        self.assertIn("- brz_cust : 정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸)", report)
         self.assertNotIn("행 ", report.split("\n", 1)[1])          # 줄에 행 번호 없음
         self.assertEqual([o.name for o in V.outputs], ["report", "issues"])
         self.assertEqual([i.name for i in V.inputs], ["metadata"])
@@ -303,7 +303,7 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual(got[0], ["테이블", "컬럼", "오류사유"])
         self.assertEqual(got[1][:2], ["brz_cust", "grade"])
         self.assertIn("smallint", got[1][2])
-        self.assertEqual(got[2], ["brz_cust", "", "정상 컬럼이 하나도 없음 → 테이블 제외"])
+        self.assertEqual(got[2], ["brz_cust", "", "정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸) → 테이블 제외"])
         self.assertEqual(got[3][:2], ["brz_order", "order_amt"])
         self.assertTrue(got[3][2].startswith("[경고] "))
         self.assertEqual(len(got), 4)                                   # 참고 제외
@@ -591,6 +591,32 @@ class ExcelReaderTest(unittest.TestCase):
             "-- 엑셀 7행 : 칼럼명(영문) 없음 (컬럼 제외)", ""]))
         self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
+
+    def test_schema_with_odd_characters(self):
+        """공백/특수문자 스키마도 빼지 않고 따옴표로 감싸 만들고 주석으로 알림"""
+        names = {"t_a": " Sales Order ", "t_b": "S&OP", "t_c": "Sales\nOrder", "t_d": "1st", "t_e": "order", "t_f": "영업 (국내)", "t_g": "sales"}
+        cols = [["", t, "001", "", "id", "", "Y", "N", "N", "integer", None, None, None] for t in names]
+        sql, r = self.ddl(self.book(cols, [[s, "", "", t, ""] for t, s in names.items()]))
+        self.assertEqual(sql.count("CREATE TABLE"), len(names))
+        for t, note, full in (("t_a", "공백/특수문자 수정 필요!!", '"sales order"'), ("t_b", "공백/특수문자 수정 필요!!", '"s&op"'),
+                              ("t_c", "공백/특수문자 수정 필요!!", '"sales order"'), ("t_d", "수정 필요 (숫자로 시작)!!", '"1st"'),
+                              ("t_e", "수정 필요 (Presto 예약어)!!", '"order"'), ("t_f", "영문 선언 필요!!", '"영업 (국내)"')):
+            self.assertIn(f"-- PK : id\n-- ***스키마명 {note}\nCREATE TABLE IF NOT EXISTS my_catalog.{full}.{t} (\n", sql)
+        self.assertIn("-- PK : id\nCREATE TABLE IF NOT EXISTS my_catalog.sales.t_g (", sql)
+        self.assertIn("수정 필요 3개: 1st, S&OP, Sales Order", r.build_report().text)
+
+    def test_table_name_error_reason(self):
+        rows_ = [{"Schema": "s", "Table": "주문 표", "Column": "id", "DataType": "integer"}]
+        why = "테이블명 '주문 표' 에 한글/전각 문자 → 영문·숫자·_ 만"
+        self.assertEqual(build_ddl(rows_).skipped, [("s.주문 표", why)])
+        self.assertEqual([i.message for i in validate_rows(rows_).issues if i.level == ERROR], [why])
+
+    def test_sort_number_formats(self):
+        cols = [["", "t_a", n, "", c, "", "N", "N", "Y", "date", None, None, None]
+                for n, c in (("010", "j"), ("002", "b"), ("001", "a"), (3.0, "c"), ("3번", "x"))]
+        sql, _ = self.ddl(self.book(cols, [["sales", "", "", "t_a", ""]]))
+        self.assertIn("src_sys_cd varchar,\n    a date,\n    b date,\n    c date,\n    j date\n)", sql)
+        self.assertIn("-- x : 속성순번이 숫자가 아님 (3번) (컬럼 제외)", sql)
 
     def test_merged_and_centered_cells(self):
         """'병합하고 가운데 맞춤' 한 칸은 병합된 모든 행에 같은 값"""
