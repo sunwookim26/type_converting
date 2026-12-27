@@ -440,14 +440,22 @@ class StandardTypeTest(unittest.TestCase):
 COL_H = ["테이블명(한글)", "테이블명(영문)", "속성순번", "칼럼명(한글)", "칼럼명(영문)", "칼럼설명", "PK 여부", "FK 여부",
          "NULL 허용", "데이터 타입", "길이", "정밀도", "스케일"]
 TAB_H = ["주제영역(대)", "주제영역(중)", "엔터티명(한글)", "테이블명(영문)", "테이블정의"]
+MAP_H = ["테이블명(한글)", "테이블명(영문)", "순번", "칼럼명(한글)", "칼럼명(영문)"] + [f"기타{i}" for i in range(9)] + [
+    "원천시스템", "원천스키마", "원천테이블", "원천칼럼(복수 허용)", "변환 설명"]              # O, P, Q, R, S 열
+
+
+def map_row(table, column, src_table, src_column):
+    return ["", table, None, "", column] + [None] * 9 + ["ABC", None, src_table, src_column, "그대로"]
 
 
 class ExcelReaderTest(unittest.TestCase):
-    """설계 엑셀 템플릿(칼럼정의 + 테이블정의) → 표 하나 → DDL"""
+    """설계 엑셀 템플릿(칼럼정의 + 테이블정의 + 매핑정의) → 표 하나 → DDL"""
     COLS = [["주문", "BRZ_ORDER", 2, "금액", "ORDER_AMT", "", "N", "N", "Y", "decimal", None, 18, 2],
             ["주문", "BRZ_ORDER", 1, "번호", "ORDER_ID", "", "Y", "N", "N", "biginteger", None, None, None],
             ["고객", "brz_cust", 1, "이름", "cust_nm", "", "N", "N", "Y", "varchar", 50, None, None]]
     TABS = [["영업", "주문", "주문", "brz_order", "설명"], ["sales", "고객", "고객", "BRZ_CUST ", "설명"]]
+    MAPS = [map_row("brz_order", "order_amt", "TB_ORD", "AMT"), map_row("BRZ_ORDER", "ORDER_ID", "TB_ORD", None),
+            map_row("brz_cust", "CUST_NM", "TB_CUST", "FIRST_NM\nLAST_NM")]
 
     def setUp(self):
         try:
@@ -460,11 +468,13 @@ class ExcelReaderTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.mods = install_fake_langflow()
 
-    def book(self, cols=None, tabs=None, col_h=COL_H, tab_h=TAB_H, names=("칼럼정의", "테이블정의")):
+    def book(self, cols=None, tabs=None, maps=None, col_h=COL_H, tab_h=TAB_H, map_h=MAP_H,
+             names=("칼럼정의", "테이블정의", "매핑정의")):
         import openpyxl
         wb = openpyxl.Workbook()
         wb.active.title = "표지"
-        for name, head, data in ((names[0], col_h, cols or self.COLS), (names[1], tab_h, tabs or self.TABS)):
+        for name, head, data in ((names[0], col_h, cols or self.COLS), (names[1], tab_h, tabs or self.TABS),
+                                 (names[2], map_h, maps or self.MAPS)):
             ws = wb.create_sheet(name)
             ws.append(head)
             for r in data:
@@ -489,7 +499,9 @@ class ExcelReaderTest(unittest.TestCase):
         sql, r = self.ddl(self.book())
         self.assertTrue(sql.startswith('-- PK : order_id\n-- ***스키마명 영문 선언 필요!!\n'
                                        'CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order ('), sql)
-        self.assertIn("src_sys_cd varchar,\n    order_id bigint,\n    order_amt decimal(18,2)\n", sql)     # 속성순번 순서
+        self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '공통코드',\n"                       # 속성순번 순서, R열 빈칸
+                      "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)", sql)
+        self.assertIn("cust_nm varchar COMMENT 'TB_CUST.FIRST_NM, LAST_NM'", sql)                          # 여러 줄 칸
         self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.sales.brz_cust (", sql)          # 영문 스키마는 경고 없음
         self.assertIn("테이블 2개 / 컬럼 3개", r.build_report().text)
 
@@ -515,13 +527,42 @@ class ExcelReaderTest(unittest.TestCase):
     def test_header_and_sheet_name_variants(self):
         h = ["테이블명 (한글)", "테이블명\n(영문)", "속성 순번", "컬럼명(한글)", "컬럼명(영문)", "컬럼설명", "PK여부", "FK여부",
              "Null 허용", "데이터타입", "길이", "정밀도", "스케일"]
-        self.assertIn("order_amt decimal(18,2)", self.ddl(self.book(col_h=h, names=("컬럼정의 ", "테이블 정의")))[0])
+        self.assertIn("order_amt decimal(18,2)", self.ddl(self.book(col_h=h, names=("컬럼정의 ", "테이블 정의", "매핑정의")))[0])
+
+    def test_comment_from_mapping(self):
+        cols = self.COLS + [["", "brz_cust", n, "", c, "", "N", "N", "Y", "varchar", 10, None, None]
+                            for n, c in ((2, "a"), (3, "b"), (4, "c"), (5, "d"))]
+        maps = self.MAPS + [map_row("brz_cust", "a", None, "ONLY_COL"), map_row("brz_cust", "b", "T1", "X"),
+                            map_row("brz_cust", "b", "T2", "Y'Z"), map_row("brz_cust", "c", None, "  "),
+                            map_row("brz_cust", "zz", "T1", "X")]
+        sql, r = self.ddl(self.book(cols, maps=maps))
+        for s in ("a varchar COMMENT 'ONLY_COL'", "b varchar COMMENT 'T1.X, T2.Y''Z'", "c varchar COMMENT '공통코드'", "d varchar\n)"):
+            self.assertIn(s, sql)
+        rep = r.build_report().text
+        for s in ("COMMENT: 원천테이블.원천칼럼 4개 / 공통코드 2개 / 없음 1개", "COMMENT 가 비는 컬럼 1개: brz_cust.d",
+                  "원천테이블이 비어 있음 1개: brz_cust.a", "칼럼정의에 없는 컬럼 1개: brz_cust.zz"):
+            self.assertIn(s, rep)
+
+    def test_mapping_header_by_position(self):
+        h = list(MAP_H)
+        h[1], h[17] = "Bronze 테이블 영문명", "원천칼럼"
+        sql, r = self.ddl(self.book(map_h=h))
+        self.assertIn("COMMENT 'TB_ORD.AMT'", sql)
+        self.assertIn("B열 헤더가 'Bronze 테이블 영문명' 라서", r.build_report().text)
+        self.assertIn("R열 헤더가 '원천칼럼'", r.build_report().text)
+        h[17] = None
+        with self.assertRaisesRegex(ValueError, "'매핑정의' 시트 1행에 헤더가 없습니다: 원천칼럼"):
+            self.ddl(self.book(map_h=h))
+        moved = [[None] + m for m in self.MAPS]                                  # 열이 하나 밀려도 이름으로 찾음
+        sql, r = self.ddl(self.book(maps=moved, map_h=["추가"] + MAP_H[:18]))
+        self.assertIn("COMMENT 'TB_ORD.AMT'", sql)
+        self.assertIn("'원천테이블' 를 Q열이 아니라 R열에서 읽음", r.build_report().text)
 
     def test_errors_stop(self):
         bad = os.path.join(self.dir.name, "drm.xlsx")
         with open(bad, "wb") as f:
             f.write(b"not a zip")
-        for path, msg in ((self.book(names=("칼럼정의", "다른시트")), "'테이블정의' 시트가 없습니다"), (bad, "DRM"),
+        for path, msg in ((self.book(names=("칼럼정의", "다른시트", "매핑정의")), "'테이블정의' 시트가 없습니다"), (bad, "DRM"),
                           (os.path.join(self.dir.name, "none.xlsx"), "찾을 수 없습니다"), ("", "올려 주세요")):
             with self.assertRaisesRegex(ValueError, msg):
                 self.comp("Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path).build_design()

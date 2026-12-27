@@ -19,12 +19,13 @@ from langflow.schema.message import Message
 #
 # - 모든 시트: 1행 = 헤더, 2행부터 데이터, 병합된 칸 없음
 # - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결)
+# - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '공통코드'
 # ===================================================================================
 import os
 import re
 import unicodedata
 
-COLUMN_SHEET, TABLE_SHEET = "칼럼정의", "테이블정의"
+COLUMN_SHEET, TABLE_SHEET, MAPPING_SHEET = "칼럼정의", "테이블정의", "매핑정의"
 # (출력 헤더, 엑셀 헤더). 엑셀에서는 앞의 LAST 열까지만 본다
 COLUMN_FIELDS = [("Table", "테이블명(영문)"), ("Column", "칼럼명(영문)"), ("Sort", "속성순번"), ("PK_YN", "PK 여부"),
                  ("Nullable", "NULL 허용"), ("DataType", "데이터 타입"), ("Length", "길이"),
@@ -32,7 +33,12 @@ COLUMN_FIELDS = [("Table", "테이블명(영문)"), ("Column", "칼럼명(영문
 COLUMN_LAST = 13                      # A~M. N열부터는 읽지 않음
 TABLE_FIELDS = [("Schema", "주제영역(대)"), ("Table", "테이블명(영문)")]
 TABLE_LAST = 5                        # A~E
-OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS]
+# 매핑정의는 헤더 이름으로 먼저 찾고, 없으면 셋째 값(열 위치)으로 읽는다
+MAPPING_FIELDS = [("Table", "테이블명(영문)", "B"), ("Column", "칼럼명(영문)", "E"), ("SrcTable", "원천테이블", "Q"),
+                  ("SrcColumn", "원천칼럼(복수 허용)", "R")]
+MAPPING_LAST = 19                     # A~S
+NO_SOURCE_COLUMN = "공통코드"          # 원천칼럼이 비어 있을 때의 COMMENT
+OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment"]
 HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 
 
@@ -62,8 +68,8 @@ def _open(path):
                          f"일반 .xlsx 로 다시 저장해서 올려 주세요. ({type(e).__name__})") from e
 
 
-def _sheet_rows(wb, sheet, fields, last):
-    """시트 → [{출력 헤더: 값}] (2행부터, 끝의 빈 행은 버림)"""
+def _sheet_rows(wb, sheet, fields, last, notes=None):
+    """시트 → [{출력 헤더: 값}] (2행부터, 끝의 빈 행은 버림). 열 위치로 읽은 헤더는 notes 에 남긴다."""
     name = next((n for n in wb.sheetnames if _key(n) == _key(sheet)), None)
     if name is None:
         raise ValueError(f"'{sheet}' 시트가 없습니다. 이 엑셀의 시트: {', '.join(wb.sheetnames)}")
@@ -72,11 +78,24 @@ def _sheet_rows(wb, sheet, fields, last):
     pos = {}
     for i, h in enumerate(header):
         pos.setdefault(_key(h), i)
-    missing = [h for _, h in fields if _key(h) not in pos]
+    index, missing = {}, []
+    for f, h, *letter in fields:
+        i = pos.get(_key(h))
+        if i is not None and letter and i != ord(letter[0]) - ord("A"):
+            notes.append(f"{name} '{h}' 를 {letter[0]}열이 아니라 {chr(ord('A') + i)}열에서 읽음")
+        if i is None and letter:
+            i = ord(letter[0]) - ord("A")
+            if i < len(header) and _cell(header[i]):
+                notes.append(f"{name} {letter[0]}열 헤더가 '{_cell(header[i])}' 라서 '{h}' 대신 위치로 읽음")
+            else:
+                i = None
+        if i is None:
+            missing.append(h)
+        index[f] = i
     if missing:
         got = ", ".join(_cell(h).replace("\n", " ") or "(빈칸)" for h in header) or "(없음)"
         raise ValueError(f"'{sheet}' 시트 1행에 헤더가 없습니다: {', '.join(missing)} / 읽은 1행: {got}")
-    rows = [{f: _cell(r[pos[_key(h)]]) for f, h in fields} for r in it]
+    rows = [{f: _cell(r[i]) for f, i in index.items()} for r in it]
     while rows and not any(rows[-1].values()):
         rows.pop()
     return rows
@@ -87,12 +106,40 @@ def _names(names, limit=20):
     return f"{len(names)}개: " + ", ".join(names[:limit]) + (f" 외 {len(names) - limit}개" if len(names) > limit else "")
 
 
-def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET):
+def _one_line(s):
+    """여러 줄로 적힌 칸 → 'A, B'"""
+    return ", ".join(x.strip().rstrip(",").strip() for x in s.splitlines() if x.strip())
+
+
+def _comments(mapping):
+    """매핑정의 → ({(테이블, 컬럼) 소문자: COMMENT}, {키: 원래 표기}, 원천테이블이 빈 컬럼 목록)"""
+    found, spelling, no_src_table = {}, {}, []
+    for m in mapping:
+        if not m["Table"] or not m["Column"]:
+            continue
+        k = (m["Table"].lower(), m["Column"].lower())
+        spelling.setdefault(k, f"{m['Table']}.{m['Column']}")
+        src_t, src_c = _one_line(m["SrcTable"]), _one_line(m["SrcColumn"])
+        if not src_c:
+            text = NO_SOURCE_COLUMN
+        elif src_t:
+            text = f"{src_t}.{src_c}"
+        else:
+            text = src_c
+            no_src_table.append(spelling[k])
+        if text not in found.setdefault(k, []):                     # 원천마다 한 행씩 적었으면 모두 이어 붙임
+            found[k].append(text)
+    return {k: ", ".join(v) for k, v in found.items()}, spelling, no_src_table
+
+
+def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mapping_sheet=MAPPING_SHEET):
     """엑셀 → (행 목록, 읽기 결과 텍스트). 시트나 헤더가 없으면 ValueError."""
     wb = _open(path)
+    notes = []
     try:
         cols = _sheet_rows(wb, column_sheet or COLUMN_SHEET, COLUMN_FIELDS, COLUMN_LAST)
         tables = _sheet_rows(wb, table_sheet or TABLE_SHEET, TABLE_FIELDS, TABLE_LAST)
+        mapping = _sheet_rows(wb, mapping_sheet or MAPPING_SHEET, MAPPING_FIELDS, MAPPING_LAST, notes)
     finally:
         wb.close()
     if not cols:
@@ -107,7 +154,8 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET):
             if t["Schema"] and t["Schema"] not in found:
                 found.append(t["Schema"])
 
-    rows, used = [], {}
+    comments, mapped, no_src_table = _comments(mapping)
+    rows, used, defined, no_mapping = [], {}, set(), []
     for c in cols:
         k = c["Table"].lower()
         if k:
@@ -115,10 +163,20 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET):
         found = schemas.get(k, [])
         row = {"Schema": found[0] if len(found) == 1 else ""}       # 둘 이상이면 어느 것인지 알 수 없어 비워 둠
         row.update(c)
+        ck = (k, c["Column"].lower())
+        row["Comment"] = comments.get(ck, "")
+        if k and c["Column"]:
+            defined.add(ck)
+            if ck not in comments:
+                no_mapping.append(f"{c['Table']}.{c['Column']}")
         rows.append(row)
 
     n_cols = sum(1 for c in cols if c["Column"])
-    lines = [f"엑셀 읽기 완료: 테이블 {len(used)}개 / 컬럼 {n_cols}개"]
+    n_code = sum(1 for r in rows if r["Comment"] == NO_SOURCE_COLUMN)
+    n_src = sum(1 for r in rows if r["Comment"]) - n_code
+    lines = [f"엑셀 읽기 완료: 테이블 {len(used)}개 / 컬럼 {n_cols}개",
+             f"COMMENT: 원천테이블.원천칼럼 {n_src}개 / {NO_SOURCE_COLUMN} {n_code}개 / 없음 {n_cols - n_src - n_code}개"]
+    only_mapping = [n for k, n in mapped.items() if k not in defined]
     no_table = [n for k, n in used.items() if k not in schemas]
     no_schema = [n for k, n in used.items() if k in schemas and not schemas[k]]
     many = [f"{n}({' / '.join(schemas[k])})" for k, n in used.items() if len(schemas.get(k, [])) > 1]
@@ -132,19 +190,27 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET):
             lines.append(f"- 주제영역(대)가 비어 있음 {_names(no_schema)}")
         if many:
             lines.append(f"- 주제영역(대)가 서로 다르게 여러 번 적힘 {_names(many)}")
-    if hangul or only_def:
-        lines += ["", "[참고]"]
+    if no_mapping or no_src_table:
+        lines += ["", "[확인 필요] COMMENT"]
+        if no_mapping:
+            lines.append(f"- 매핑정의 시트에 없어서 COMMENT 가 비는 컬럼 {_names(no_mapping)}")
+        if no_src_table:
+            lines.append(f"- 원천칼럼만 있고 원천테이블이 비어 있음 {_names(no_src_table)}")
+    if hangul or only_def or only_mapping or notes:
+        lines += ["", "[참고]"] + [f"- {n}" for n in notes]
         if hangul:
             lines.append(f"- 한글이 들어간 스키마명 → 영문 선언 필요 {_names(hangul)}")
         if only_def:
             lines.append(f"- 테이블정의에만 있고 칼럼정의에 컬럼이 없음 {_names(only_def)}")
+        if only_mapping:
+            lines.append(f"- 매핑정의에만 있고 칼럼정의에 없는 컬럼 {_names(only_mapping)}")
     return rows, "\n".join(lines)
 
 
 class BronzeExcelReader(Component):
     display_name = "Bronze 설계 엑셀 읽기"
-    description = ("Bronze 설계 엑셀 템플릿의 '칼럼정의'·'테이블정의' 시트를 읽어 표 하나로 합친다. "
-                   "스키마는 테이블정의의 주제영역(대)를 쓴다.")
+    description = ("Bronze 설계 엑셀 템플릿의 '칼럼정의'·'테이블정의'·'매핑정의' 시트를 읽어 표 하나로 합친다. "
+                   "스키마는 테이블정의의 주제영역(대), COMMENT 는 매핑정의의 원천테이블.원천칼럼을 쓴다.")
     icon = "file-spreadsheet"
     name = "BronzeExcelReader"
 
@@ -153,6 +219,7 @@ class BronzeExcelReader(Component):
                   info="템플릿 원본 .xlsx 를 그대로 올림. 모든 시트는 1행 헤더, 2행부터 데이터"),
         MessageTextInput(name="column_sheet", display_name="칼럼 시트 이름", value=COLUMN_SHEET, advanced=True),
         MessageTextInput(name="table_sheet", display_name="테이블 시트 이름", value=TABLE_SHEET, advanced=True),
+        MessageTextInput(name="mapping_sheet", display_name="매핑 시트 이름", value=MAPPING_SHEET, advanced=True),
     ]
 
     outputs = [
@@ -177,7 +244,8 @@ class BronzeExcelReader(Component):
                     path = full
                     break
         rows, report = read_design(path, (getattr(self, "column_sheet", "") or "").strip(),
-                                   (getattr(self, "table_sheet", "") or "").strip())
+                                   (getattr(self, "table_sheet", "") or "").strip(),
+                                   (getattr(self, "mapping_sheet", "") or "").strip())
         self.status = report
         return rows, report
 

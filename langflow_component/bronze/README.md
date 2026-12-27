@@ -1,7 +1,7 @@
 # Bronze 논리설계 → 검증 · Iceberg(Presto) DDL (Langflow)
 
 > **붙여 넣을 파일**
-> - [`Bronze_ExcelReader.py`](Bronze_ExcelReader.py) — 설계 엑셀 템플릿 읽기 (시트 2개를 표 하나로)
+> - [`Bronze_ExcelReader.py`](Bronze_ExcelReader.py) — 설계 엑셀 템플릿 읽기 (시트 3개를 표 하나로)
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
 > - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
 > - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
@@ -47,16 +47,36 @@
 | A | 주제영역(대) | 스키마 |
 | D | 테이블명(영문) | 칼럼정의의 테이블명(영문)과 연결 (대소문자 무시) |
 
+**매핑정의** (A~S열)
+
+| 열 | 헤더 | 쓰는 곳 |
+|---|---|---|
+| B | 테이블명(영문) | 칼럼정의의 테이블명(영문)과 연결 (대소문자 무시) |
+| E | 칼럼명(영문) | 칼럼정의의 칼럼명(영문)과 연결 (대소문자 무시) |
+| Q | 원천테이블 | COMMENT |
+| R | 원천칼럼(복수 허용) | COMMENT |
+
+- COMMENT 는 `원천테이블.원천칼럼` 입니다. **원천칼럼이 비어 있으면 `공통코드`** 를 넣습니다.
+- 원천칼럼 칸에 여러 개를 적었으면 적힌 그대로 넣습니다 (예: `TB_CUST.FIRST_NM, LAST_NM`). 줄바꿈은 쉼표로 바꿉니다.
+- 같은 컬럼이 여러 행이면 모두 이어 붙입니다 (예: `TB_A.X, TB_B.Y`).
+- 매핑정의에 아예 없는 컬럼은 COMMENT 를 넣지 않고 **읽기 결과** 에 이름을 적습니다.
+- 헤더 이름이 다르면 위 열 위치로 읽고, 그 사실을 **읽기 결과** 에 적습니다.
+
+**공통**
+
 - 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 에서 빠집니다. **읽기 결과** 출력에 이름이 나옵니다.
 - 시트나 헤더가 없거나 파일을 열 수 없으면(문서 보안, 암호, `.xls`) 오류가 나고 멈춥니다.
 - 시트 이름이 다르면 고급 옵션에서 바꿉니다.
 
-## DDL 위 주석
+## DDL 주석
 
 ```sql
 -- PK : order_id, order_dtm
 -- ***스키마명 영문 선언 필요!!
 CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
+    ...
+    order_id bigint COMMENT '공통코드',
+    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'
 ```
 
 - 테이블마다 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음` 입니다.
@@ -139,7 +159,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 | | base_dt 파티션 | 기본 켜짐. `partitioning = ARRAY['base_dt']` 추가 |
 | | (옵션 없음) 시스템 컬럼 | 모든 테이블 **맨 앞에** `btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar` 를 항상 추가 |
 | | (고급) Nullable = N 이면 NOT NULL | 기본 꺼짐. Presto Iceberg 의 NOT NULL 지원을 확인한 뒤 켜기 |
-| | (고급) 컬럼한글명 COMMENT, IF NOT EXISTS, 파일 포맷, 추가 테이블 속성 | 속성 예) `format_version=2`. 여기에 `partitioning` 을 적으면 base_dt 파티션 대신 씀 |
+| | (고급) 컬럼 COMMENT 추가, IF NOT EXISTS, 파일 포맷, 추가 테이블 속성 | 속성 예) `format_version=2`. 여기에 `partitioning` 을 적으면 base_dt 파티션 대신 씀 |
 
 ## 결과 예
 

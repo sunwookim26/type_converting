@@ -34,7 +34,7 @@ class BronzeIcebergDDL(Component):
                   info="WITH 에 partitioning = ARRAY['base_dt'] 추가"),
         BoolInput(name="not_null", display_name="Nullable = N 이면 NOT NULL", value=False, advanced=True,
                   info="Presto Iceberg 의 NOT NULL 지원 여부를 확인한 뒤 켜기. 끄면 Nullable 은 DDL 에 반영 안 함"),
-        BoolInput(name="column_comment", display_name="컬럼한글명을 COMMENT 로", value=True, advanced=True),
+        BoolInput(name="column_comment", display_name="컬럼 COMMENT 추가", value=True, advanced=True),
         BoolInput(name="if_not_exists", display_name="IF NOT EXISTS", value=True, advanced=True),
         MessageTextInput(name="file_format", display_name="파일 포맷", value="PARQUET", advanced=True),
         MultilineInput(name="table_properties", display_name="추가 테이블 속성", value="", advanced=True,

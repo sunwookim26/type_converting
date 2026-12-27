@@ -56,4 +56,5 @@ Custom Component (Bronze_ExcelReader)  →  Custom Component (Bronze_DDL)  →  
 | `Bronze_DDL` 의 **DDL** | `DDL_SaveToSql` 의 **저장할 텍스트** |
 
 - 스키마는 테이블정의 시트의 주제영역(대)를 씁니다. 한글이 있으면 DDL 위에 `-- ***스키마명 영문 선언 필요!!` 가 들어갑니다.
+- 컬럼 COMMENT 는 매핑정의 시트의 `원천테이블.원천칼럼` 입니다. 원천칼럼이 비어 있으면 `공통코드` 가 들어갑니다.
 - 오류가 있는 테이블은 DDL 에서 빠집니다. DDL 을 만들기 전에 검증만 먼저 하는 방법과 엑셀 시트 형식은 [bronze/README.md](langflow_component/bronze/README.md) 에 있습니다.
