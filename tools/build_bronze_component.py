@@ -3,8 +3,8 @@ python tools/build_bronze_component.py          # 생성
 python tools/build_bronze_component.py --check  # 최신인지 확인
 
 bronzeddl/core.py + langflow_component/bronze/common_template.py 를 각 템플릿의 DEV IMPORT 자리에 넣어
-langflow_component/bronze/Bronze_Validator.py, Bronze_DDL.py 를 만든다.
-Bronze_ExcelReader.py 는 bronzeddl/excel.py + excel_template.py 로 만든다.
+langflow_component/bronze/Bronze_Validator.py, 02_Bronze_DDL.py 를 만든다.
+01_Bronze_ExcelReader.py 는 bronzeddl/excel.py + excel_template.py 로 만든다.
 """
 import os
 import sys
@@ -16,14 +16,14 @@ BEGIN, END = "# --- BEGIN DEV IMPORT ---", "# --- END DEV IMPORT ---"
 TARGETS = [
     ("Bronze_Validator.py", "validator_template.py", "Bronze 데이터타입 검증",
      "'Bronze 설계 엑셀 읽기' 의 설계 데이터 → 이 컴포넌트의 '설계 엑셀'\n출력  : 검증 결과(텍스트), 문제 목록(표), 정리된 데이터(표)"),
-    ("Bronze_DDL.py", "ddl_template.py", "Bronze Iceberg DDL",
+    ("02_Bronze_DDL.py", "ddl_template.py", "Bronze Iceberg DDL",
      "'Bronze 설계 엑셀 읽기' 의 설계 데이터 → 이 컴포넌트의 '설계 데이터' → DDL 출력을 'DDL 파일 저장'(DDL_SaveToSql.py)의 '저장할 텍스트'로\n"
      "출력  : DDL(텍스트), 생성 결과(표)"),
-    ("Bronze_ExcelReader.py", "excel_template.py", "Bronze 설계 엑셀 읽기",
+    ("01_Bronze_ExcelReader.py", "excel_template.py", "Bronze 설계 엑셀 읽기",
      "이 컴포넌트에 엑셀을 올림 → 설계 데이터 출력을 'Bronze 데이터타입 검증', 'Bronze Iceberg DDL' 에 연결\n"
      "출력  : 설계 데이터(표), 읽기 결과(텍스트)"),
 ]
-READER = "Bronze_ExcelReader.py"            # core/common 대신 excel.py 만 넣는다
+READER = "01_Bronze_ExcelReader.py"            # core/common 대신 excel.py 만 넣는다
 
 
 def read(path):

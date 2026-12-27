@@ -36,26 +36,70 @@ Read File (엑셀)  →  Custom Component (DDL_*)  →  Custom Component (DDL_Sa
 
 ## 2. Bronze Langflow
 
-Bronze 설계 엑셀 템플릿을 그대로 읽어 Bronze 테이블의 DDL 을 `.sql` 파일로 저장합니다.
+Bronze 설계 엑셀 템플릿을 **원본 그대로** 읽어 Bronze 테이블의 DDL 을 `.sql` 파일로 저장합니다.
 
 ```
-Custom Component (Bronze_ExcelReader)  →  Custom Component (Bronze_DDL)  →  Custom Component (DDL_SaveToSql)
+Custom Component (01_Bronze_ExcelReader)  →  Custom Component (02_Bronze_DDL)  →  Custom Component (DDL_SaveToSql)
 ```
 
 | 순서 | 노드 | 붙여 넣을 파일 | 할 일 |
 |---|---|---|---|
-| 1 | Custom Component | [`Bronze_ExcelReader.py`](langflow_component/bronze/Bronze_ExcelReader.py) | **설계 엑셀 파일** 칸에 엑셀 올리기 (Read File 은 필요 없음) |
-| 2 | Custom Component | [`Bronze_DDL.py`](langflow_component/bronze/Bronze_DDL.py) | **카탈로그** 입력 |
+| 1 | Custom Component | [`01_Bronze_ExcelReader.py`](langflow_component/bronze/01_Bronze_ExcelReader.py) | **설계 엑셀 파일** 칸에 엑셀 올리기 (Read File 은 필요 없음) |
+| 2 | Custom Component | [`02_Bronze_DDL.py`](langflow_component/bronze/02_Bronze_DDL.py) | **카탈로그** 입력 |
 | 3 | Custom Component | [`DDL_SaveToSql.py`](langflow_component/DDL_SaveToSql.py) | 저장 폴더와 파일 이름 확인 |
 
 **노드 연결**
 
 | 앞 노드의 출력 | 뒤 노드의 입력 |
 |---|---|
-| `Bronze_ExcelReader` 의 **설계 데이터** | `Bronze_DDL` 의 **설계 데이터** |
-| `Bronze_DDL` 의 **DDL** | `DDL_SaveToSql` 의 **저장할 텍스트** |
+| `01_Bronze_ExcelReader` 의 **설계 데이터** | `02_Bronze_DDL` 의 **설계 데이터** |
+| `02_Bronze_DDL` 의 **DDL** | `DDL_SaveToSql` 의 **저장할 텍스트** |
 
-- 스키마는 테이블정의 시트의 주제영역(대)를 씁니다. 한글이 있으면 DDL 위에 `-- ***스키마명 영문 선언 필요!!` 가 들어갑니다.
-- 컬럼 COMMENT 는 매핑정의 시트의 `원천테이블.원천칼럼` 입니다. 원천칼럼이 비어 있으면 `원천없음-{변환 설명}` 이 들어갑니다.
-- 만들지 않은 테이블(스키마 없음 등)은 `.sql` 맨 위에, 값이 비어 뺀 컬럼(속성순번 없음 등)은 그 테이블의 DDL 위에 주석으로 적습니다.
-- DDL 을 만들기 전에 검증만 먼저 하는 방법과 엑셀 시트 형식은 [bronze/README.md](langflow_component/bronze/README.md) 에 있습니다.
+**엑셀에서 읽는 시트** (1행 헤더, 2행부터 데이터)
+
+| 시트 | 쓰는 곳 |
+|---|---|
+| 칼럼정의 | 테이블명, 컬럼명, 순서, 타입, 자릿수, PK |
+| 테이블정의 | 주제영역(대) → 스키마 |
+| 매핑정의 | 원천테이블, 원천칼럼, 변환 설명 → COMMENT |
+
+시트는 이름으로 찾으므로 순서가 바뀌어도 됩니다. 필터로 숨긴 행도 모두 읽습니다.
+
+**결과 예**
+
+```sql
+-- ===== DDL 을 만들지 않은 테이블 2개 =====
+-- pur_po : 스키마명 없음
+-- loc_rltn : 맵핑된 스키마명 없음
+
+-- PK : ord_id
+-- ***스키마명 영문 선언 필요!!
+-- rmk : 속성순번 없음 (컬럼 제외)
+CREATE TABLE IF NOT EXISTS my_catalog."영업".ord_mst (
+    btch_id varchar,
+    base_dt date,
+    ld_dtm timestamp,
+    src_sys_cd varchar,
+    ord_id bigint COMMENT 'TB_ORD.ORD_NO',
+    load_dtm timestamp COMMENT '원천없음-적재 시각 입력'
+)
+WITH (
+    format = 'PARQUET',
+    partitioning = ARRAY['base_dt']
+);
+```
+
+| 경우 | 결과 |
+|---|---|
+| 주제영역(대)가 빈칸 | 테이블을 만들지 않고 맨 위에 `스키마명 없음` |
+| 테이블정의 시트에 없는 테이블 | 테이블을 만들지 않고 맨 위에 `맵핑된 스키마명 없음` |
+| 주제영역(대)에 한글이 있음 | 그대로 만들고 `***스키마명 영문 선언 필요!!` 표시. 영문으로 바꾼 뒤 실행 |
+| 속성순번, 데이터 타입, 칼럼명(영문)이 빈칸 | 그 컬럼만 빼고 DDL 위에 이유 표시 |
+| decimal 인데 정밀도와 길이가 모두 빈칸 | 그 컬럼만 빼고 DDL 위에 이유 표시 |
+| 타입이나 이름이 잘못됨 (예: `smallint`) | 테이블을 만들지 않고 맨 위에 이유 표시. `02_Bronze_DDL` 의 "오류 있는 테이블은 제외" 를 끄면 그 컬럼만 뺌 |
+| 원천칼럼이 빈칸 | COMMENT 에 `원천없음-{변환 설명}` |
+| 매핑정의 시트에 없는 컬럼 | COMMENT 없음. `01_Bronze_ExcelReader` 의 **읽기 결과** 에 이름 표시 |
+
+- 시스템 컬럼 4개(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)와 `base_dt` 파티션은 자동으로 들어갑니다.
+- 표준 타입은 Presto Iceberg 타입으로 바꿉니다 (예: `biginteger` → `bigint`).
+- 시트별 열 구성, 타입 변환표, DDL 을 만들기 전에 검증만 하는 방법은 [bronze/README.md](langflow_component/bronze/README.md) 에 있습니다.

@@ -248,7 +248,7 @@ class ComponentTest(unittest.TestCase):
             raise unittest.SkipTest("pandas 없음")
         cls.mods = install_fake_langflow()
         cls.ns = {}
-        for f in ("Bronze_Validator.py", "Bronze_DDL.py"):
+        for f in ("Bronze_Validator.py", "02_Bronze_DDL.py"):
             path = os.path.join(ROOT, "langflow_component", "bronze", f)
             ns = {"__name__": "lf_" + f[:-3]}
             with open(path, encoding="utf-8") as fh:
@@ -301,7 +301,7 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual(len(got), 4)                                   # 참고 제외
 
     def _ddl(self, metadata, **kw):
-        D = self.ns["Bronze_DDL.py"]["BronzeIcebergDDL"]
+        D = self.ns["02_Bronze_DDL.py"]["BronzeIcebergDDL"]
         opt = dict(catalog="iceberg_data", skip_error_tables=True, partition_by_base_dt=True, column_comment=True,
                    if_not_exists=True, file_format="PARQUET", table_properties="", header_mapping="", not_null=False)
         return D(metadata=metadata, **dict(opt, **kw))
@@ -497,8 +497,8 @@ class ExcelReaderTest(unittest.TestCase):
         return ns[cls](**kw)
 
     def ddl(self, path):
-        r = self.comp("Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path)
-        d = self.comp("Bronze_DDL.py", "BronzeIcebergDDL", metadata=[r.build_design()], catalog="my_catalog")
+        r = self.comp("01_Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path)
+        d = self.comp("02_Bronze_DDL.py", "BronzeIcebergDDL", metadata=[r.build_design()], catalog="my_catalog")
         return d.build_sql().text, r
 
     def test_excel_to_ddl(self):
@@ -611,7 +611,7 @@ class ExcelReaderTest(unittest.TestCase):
         for path, msg in ((self.book(names=("칼럼정의", "다른시트", "매핑정의")), "'테이블정의' 시트가 없습니다"), (bad, "DRM"),
                           (os.path.join(self.dir.name, "none.xlsx"), "찾을 수 없습니다"), ("", "올려 주세요")):
             with self.assertRaisesRegex(ValueError, msg):
-                self.comp("Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path).build_design()
+                self.comp("01_Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path).build_design()
 
     def test_hangul_schema_is_warning_once(self):
         rows_ = [{"Schema": "영업", "Table": t, "Column": "id", "DataType": "integer"} for t in ("a", "b")]

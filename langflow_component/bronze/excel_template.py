@@ -1,4 +1,4 @@
-"""Bronze 설계 엑셀 읽기 컴포넌트 템플릿 (개발용). tools/build_bronze_component.py 가 Bronze_ExcelReader.py 를 만든다."""
+"""Bronze 설계 엑셀 읽기 컴포넌트 템플릿 (개발용). tools/build_bronze_component.py 가 01_Bronze_ExcelReader.py 를 만든다."""
 from langflow.custom import Component
 from langflow.io import FileInput, MessageTextInput, Output
 from langflow.schema import DataFrame

@@ -1,4 +1,4 @@
-"""개발용 템플릿. Langflow 에 붙여 넣을 파일은 `python tools/build_bronze_component.py` 가 만드는 Bronze_DDL.py"""
+"""개발용 템플릿. Langflow 에 붙여 넣을 파일은 `python tools/build_bronze_component.py` 가 만드는 02_Bronze_DDL.py"""
 from langflow.custom import Component
 from langflow.io import BoolInput, HandleInput, MessageTextInput, MultilineInput, Output
 from langflow.schema import DataFrame

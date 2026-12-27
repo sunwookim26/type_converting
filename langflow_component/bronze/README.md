@@ -1,10 +1,10 @@
 # Bronze 논리설계 → 검증 · Iceberg(Presto) DDL (Langflow)
 
 > **붙여 넣을 파일**
-> - [`Bronze_ExcelReader.py`](Bronze_ExcelReader.py) — 설계 엑셀 템플릿 읽기 (시트 3개를 표 하나로)
+> - [`01_Bronze_ExcelReader.py`](01_Bronze_ExcelReader.py) — 설계 엑셀 템플릿 읽기 (시트 3개를 표 하나로)
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
 > - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
-> - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
+> - [`02_Bronze_DDL.py`](02_Bronze_DDL.py) — Iceberg(Presto) DDL 생성
 > - 파일 저장은 [`../DDL_SaveToSql.py`](../DDL_SaveToSql.py) 를 씁니다.
 >
 > 각각 Langflow **Custom Component** 를 추가하고 Code 창 내용을 지운 뒤 통째로 붙여 넣고 **Check & Save**.
@@ -213,7 +213,7 @@ WITH (
 bronzeddl/core.py                                검증 + DDL 로직 (표준 라이브러리)
 bronzeddl/excel.py                               설계 엑셀 템플릿 읽기 (openpyxl)
 langflow_component/bronze/*_template.py          컴포넌트 클래스 (개발용)
-langflow_component/bronze/Bronze_*.py            Langflow 에 붙여 넣는 파일 (자동 생성)
+langflow_component/bronze/*Bronze_*.py           Langflow 에 붙여 넣는 파일 (자동 생성)
 tools/build_bronze_component.py                  생성. 확인만: --check
 tests/test_bronze.py                             python -m unittest tests.test_bronze -v
 ```
