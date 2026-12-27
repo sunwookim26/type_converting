@@ -107,7 +107,9 @@ class ValidateTest(unittest.TestCase):
                                  ["brz_a", "y", None, None, None]))
         self.assertEqual(len(res.columns), 2)
         errs = [i for i in res.issues if i.level == ERROR]
-        self.assertEqual([i.row_no for i in errs], [5, 6, 7])
+        self.assertEqual([i.row_no for i in errs], [5])                             # 테이블명이 없는 행만 오류
+        self.assertEqual([(i.row_no, i.message) for i in res.issues if i.level == WARN],
+                         [(6, "칼럼명(영문) 없음 (엑셀 6행) → 컬럼 제외"), (7, "데이터 타입 없음 → 컬럼 제외")])
 
     def test_header_error(self):
         res = validate_rows([{"테이블": "a", "컬럼": "b"}])
@@ -160,12 +162,14 @@ class DDLTest(unittest.TestCase):
         self.assertIn("    amt decimal(18,2),", sql)
         self.assertIn("    order_dt timestamp\n)", sql)
         self.assertIn("format = 'PARQUET'", sql)
-        self.assertNotIn("brz_cust", sql)                          # 오류 테이블 제외
-        self.assertEqual(res.skipped, [("bronze.brz_cust", "검증 오류 있음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)")])
+        self.assertNotIn("bronze.brz_cust", sql)                   # 오류 테이블 제외
+        why = "오류 있음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)"
+        self.assertEqual(res.skipped, [("bronze.brz_cust", why)])
+        self.assertTrue(sql.startswith(f"-- ===== DDL 을 만들지 않은 테이블 1개 =====\n-- brz_cust : {why}\n\n-- PK"), sql)
 
     def test_keep_error_tables(self):
         sql = build_ddl(self.R, DDLOptions(skip_error_tables=False)).sql()
-        self.assertIn("-- 주의: 오류 컬럼 제외됨 (grade(6행))", sql)
+        self.assertIn("-- grade : 'smallint': Presto Iceberg 타입이 아님 → integer (컬럼 제외)\nCREATE", sql)
         self.assertIn("CREATE TABLE IF NOT EXISTS brz_cust (\n    cust_id bigint\n)", sql)
 
     def test_options(self):
@@ -319,7 +323,7 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual(res[0], "생성")
         self.assertIn("smallint", res[1])
         self.assertIn("base_dt: 공통 적재 컬럼과 이름이 같음", res[2])
-        self.assertIn("Schema 가 비어 있음", res[3])
+        self.assertIn("제외: 스키마명 없음", res[3])
         names = [i.name for i in type(d).inputs]
         self.assertNotIn("schema_name", names)
         self.assertNotIn("audit_columns", names)
@@ -378,13 +382,15 @@ class LogicalDesignHeaderTest(unittest.TestCase):
                  ["bronze", "t", "b", "", "", "", "", "bigint", "", "", ""],
                  headers=NEW_H)
         res = validate_rows(r)
-        self.assertTrue(any("Sort 가 빈 컬럼" in i.message for i in res.issues))
-        self.assertIn("a bigint,\n    b bigint", build_ddl(r).sql())     # 입력 순서
+        self.assertEqual([i.message for i in res.issues if i.column == "b"], ["속성순번 없음 → 컬럼 제외"])
+        self.assertIn("-- b : 속성순번 없음 (컬럼 제외)\nCREATE TABLE IF NOT EXISTS bronze.t (\n    a bigint\n)", build_ddl(r).sql())
+        r0 = [dict(x, Sort="") for x in r]                                    # Sort 를 아예 안 쓴 표는 입력 순서로
+        self.assertIn("a bigint,\n    b bigint", build_ddl(r0).sql())
         r2 = rows(["bronze", "t", "a", 2, "", "", "", "bigint", "", "", ""],
                   ["bronze", "t", "b", 2, "", "", "", "bigint", "", "", ""],
                   ["bronze", "t", "c", "x", "", "", "", "bigint", "", "", ""], headers=NEW_H)
         msgs = [i.message for i in validate_rows(r2).issues]
-        self.assertTrue(any("Sort 'x' 가 정수가 아님" in m for m in msgs), msgs)
+        self.assertTrue(any("속성순번이 숫자가 아님 (x)" in m for m in msgs), msgs)
 
     def test_pk_nullable_and_bad_nullable(self):
         r = rows(["bronze", "t", "id", 1, "Y", "", "Y", "bigint", "", "", ""],
@@ -499,7 +505,7 @@ class ExcelReaderTest(unittest.TestCase):
         sql, r = self.ddl(self.book())
         self.assertTrue(sql.startswith('-- PK : order_id\n-- ***스키마명 영문 선언 필요!!\n'
                                        'CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order ('), sql)
-        self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '공통코드',\n"                       # 속성순번 순서, R열 빈칸
+        self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '원천없음-그대로',\n"                 # 속성순번 순서, R열 빈칸
                       "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)", sql)
         self.assertIn("cust_nm varchar COMMENT 'TB_CUST.FIRST_NM, LAST_NM'", sql)                          # 여러 줄 칸
         self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.sales.brz_cust (", sql)          # 영문 스키마는 경고 없음
@@ -519,8 +525,10 @@ class ExcelReaderTest(unittest.TestCase):
                             ["a", "", "", "t_unused", ""]]
         sql, r = self.ddl(self.book(cols, tabs))
         self.assertEqual(sql.count("CREATE TABLE"), 2)
+        self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 3개 =====\n-- t_none : 맵핑된 스키마명 없음\n"
+                                       "-- t_blank : 스키마명 없음\n-- t_dup : 스키마명이 여러 개 (a / b)\n\n-- PK : order_id"), sql)
         rep = r.build_report().text
-        for s in ("테이블정의 시트에 없음 1개: t_none", "비어 있음 1개: t_blank", "t_dup(a / b)", "컬럼이 없음 1개: t_unused",
+        for s in ("맵핑된 스키마명 없음 (테이블정의 시트에 없는 테이블) 1개: t_none", "(주제영역(대)가 빈칸) 1개: t_blank", "t_dup(a / b)", "컬럼이 없음 1개: t_unused",
                   "영문 선언 필요 1개: 영업"):
             self.assertIn(s, rep)
 
@@ -535,13 +543,51 @@ class ExcelReaderTest(unittest.TestCase):
         maps = self.MAPS + [map_row("brz_cust", "a", None, "ONLY_COL"), map_row("brz_cust", "b", "T1", "X"),
                             map_row("brz_cust", "b", "T2", "Y'Z"), map_row("brz_cust", "c", None, "  "),
                             map_row("brz_cust", "zz", "T1", "X")]
+        maps[-2][18] = "\n코드 변환\n (M→1) "
         sql, r = self.ddl(self.book(cols, maps=maps))
-        for s in ("a varchar COMMENT 'ONLY_COL'", "b varchar COMMENT 'T1.X, T2.Y''Z'", "c varchar COMMENT '공통코드'", "d varchar\n)"):
+        for s in ("a varchar COMMENT 'ONLY_COL'", "b varchar COMMENT 'T1.X, T2.Y''Z'", "c varchar COMMENT '원천없음-코드 변환 (M→1)'", "d varchar\n)"):
             self.assertIn(s, sql)
         rep = r.build_report().text
-        for s in ("COMMENT: 원천테이블.원천칼럼 4개 / 공통코드 2개 / 없음 1개", "COMMENT 가 비는 컬럼 1개: brz_cust.d",
+        for s in ("COMMENT: 원천테이블.원천칼럼 4개 / 원천없음 2개 / 매핑 없음 1개", "COMMENT 가 비는 컬럼 1개: brz_cust.d",
                   "원천테이블이 비어 있음 1개: brz_cust.a", "칼럼정의에 없는 컬럼 1개: brz_cust.zz"):
             self.assertIn(s, rep)
+
+    def test_no_source_and_no_description(self):
+        maps = [r[:18] + [None] if r[4] == "ORDER_ID" else r for r in self.MAPS]
+        sql, r = self.ddl(self.book(maps=maps))
+        self.assertIn("order_id bigint COMMENT '원천없음',", sql)
+        self.assertIn("변환 설명도 비어 있음 1개: BRZ_ORDER.ORDER_ID", r.build_report().text)
+
+    def test_missing_cells_drop_only_that_column(self):
+        def col(no, name, typ, pk="N", prec=None, table="t_a"):
+            return ["", table, no, "", name, "", pk, None, None, typ, None, prec, None]
+        cols = [col(1, "ID", "integer", "Y"), col(None, "KEY2", "integer", "Y"), col(3, "no_type", None),
+                col(None, "both", None), col(4, "amt", "decimal"), col(5, None, "date"), col("a", "bad_no", "date"),
+                col(6, "ok_amt", "decimal", prec=10), col(7, None, "date", table="t_noname"),
+                col(None, "x", "date", table="t_nosort"), col(8, "lost", "date", table=None)]
+        tabs = [["sales", "", "", t, ""] for t in ("t_a", "t_noname", "t_nosort")]
+        sql, _ = self.ddl(self.book(cols, tabs))
+        self.assertEqual(sql.split("CREATE TABLE")[0], "\n".join([
+            "-- ===== DDL 을 만들지 않은 테이블 2개 =====",
+            "-- t_nosort : 만들 수 있는 컬럼이 없음 (속성순번 없음)",
+            "-- t_noname : 만들 수 있는 컬럼이 없음 (칼럼명(영문) 없음)",
+            "-- ===== 테이블명(영문)이 없어 읽지 못한 행 1개 =====",
+            "-- 엑셀 12행 : 테이블명(영문) 없음 (컬럼 lost)", "",
+            "-- PK : id, key2(제외됨)",
+            "-- key2 : 속성순번 없음 (컬럼 제외)",
+            "-- no_type : 데이터 타입 없음 (컬럼 제외)",
+            "-- both : 속성순번 없음, 데이터 타입 없음 (컬럼 제외)",
+            "-- amt : 정밀도 없음 (컬럼 제외)",
+            "-- bad_no : 속성순번이 숫자가 아님 (a) (컬럼 제외)",
+            "-- 엑셀 7행 : 칼럼명(영문) 없음 (컬럼 제외)", ""]))
+        self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
+        self.assertEqual(sql.count("CREATE TABLE"), 1)
+
+    def test_comment_lines_stay_in_comment(self):
+        cols = [["", "t_a", 1, "", "id", "", "Y", "N", "N", "integer", None, None, None],
+                ["", "t_a", "1\nDROP TABLE x;", "", "bad", "", "N", "N", "N", "date", None, None, None]]
+        sql, _ = self.ddl(self.book(cols, [["sales", "", "", "t_a", ""]]))
+        self.assertIn("-- bad : 속성순번이 숫자가 아님 (1 DROP TABLE x;) (컬럼 제외)\nCREATE", sql)
 
     def test_mapping_header_by_position(self):
         h = list(MAP_H)

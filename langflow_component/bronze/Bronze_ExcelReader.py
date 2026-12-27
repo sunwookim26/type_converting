@@ -19,7 +19,7 @@ from langflow.schema.message import Message
 #
 # - 모든 시트: 1행 = 헤더, 2행부터 데이터, 병합된 칸 없음
 # - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결)
-# - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '공통코드'
+# - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '원천없음-{변환 설명}'
 # ===================================================================================
 import os
 import re
@@ -35,10 +35,12 @@ TABLE_FIELDS = [("Schema", "주제영역(대)"), ("Table", "테이블명(영문)
 TABLE_LAST = 5                        # A~E
 # 매핑정의는 헤더 이름으로 먼저 찾고, 없으면 셋째 값(열 위치)으로 읽는다
 MAPPING_FIELDS = [("Table", "테이블명(영문)", "B"), ("Column", "칼럼명(영문)", "E"), ("SrcTable", "원천테이블", "Q"),
-                  ("SrcColumn", "원천칼럼(복수 허용)", "R")]
+                  ("SrcColumn", "원천칼럼(복수 허용)", "R"), ("Desc", "변환 설명", "S")]
 MAPPING_LAST = 19                     # A~S
-NO_SOURCE_COLUMN = "공통코드"          # 원천칼럼이 비어 있을 때의 COMMENT
-OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment"]
+NO_SOURCE = "원천없음"                 # 원천칼럼이 비어 있을 때의 COMMENT: 원천없음-{변환 설명}
+# 스키마를 정할 수 없는 이유 (DDL 맨 위 주석에 그대로 나감)
+BLANK_SCHEMA, UNMAPPED_SCHEMA = "스키마명 없음", "맵핑된 스키마명 없음"
+OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment", "스키마 비고"]
 HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 
 
@@ -112,8 +114,8 @@ def _one_line(s):
 
 
 def _comments(mapping):
-    """매핑정의 → ({(테이블, 컬럼) 소문자: COMMENT}, {키: 원래 표기}, 원천테이블이 빈 컬럼 목록)"""
-    found, spelling, no_src_table = {}, {}, []
+    """매핑정의 → ({(테이블, 컬럼) 소문자: COMMENT}, {키: 원래 표기}, 원천테이블이 빈 컬럼, 변환 설명도 빈 컬럼)"""
+    found, spelling, no_src_table, no_desc = {}, {}, [], []
     for m in mapping:
         if not m["Table"] or not m["Column"]:
             continue
@@ -121,7 +123,10 @@ def _comments(mapping):
         spelling.setdefault(k, f"{m['Table']}.{m['Column']}")
         src_t, src_c = _one_line(m["SrcTable"]), _one_line(m["SrcColumn"])
         if not src_c:
-            text = NO_SOURCE_COLUMN
+            desc = " ".join(m["Desc"].split())
+            text = f"{NO_SOURCE}-{desc}" if desc else NO_SOURCE
+            if not desc:
+                no_desc.append(spelling[k])
         elif src_t:
             text = f"{src_t}.{src_c}"
         else:
@@ -129,7 +134,7 @@ def _comments(mapping):
             no_src_table.append(spelling[k])
         if text not in found.setdefault(k, []):                     # 원천마다 한 행씩 적었으면 모두 이어 붙임
             found[k].append(text)
-    return {k: ", ".join(v) for k, v in found.items()}, spelling, no_src_table
+    return {k: ", ".join(v) for k, v in found.items()}, spelling, no_src_table, no_desc
 
 
 def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mapping_sheet=MAPPING_SHEET):
@@ -154,14 +159,22 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             if t["Schema"] and t["Schema"] not in found:
                 found.append(t["Schema"])
 
-    comments, mapped, no_src_table = _comments(mapping)
+    comments, mapped, no_src_table, no_desc = _comments(mapping)
     rows, used, defined, no_mapping = [], {}, set(), []
     for c in cols:
         k = c["Table"].lower()
         if k:
             used.setdefault(k, c["Table"])
         found = schemas.get(k, [])
-        row = {"Schema": found[0] if len(found) == 1 else ""}       # 둘 이상이면 어느 것인지 알 수 없어 비워 둠
+        row = {"Schema": found[0] if len(found) == 1 else "", "스키마 비고": ""}
+        if k not in schemas:
+            row["스키마 비고"] = UNMAPPED_SCHEMA
+        elif not found:
+            row["스키마 비고"] = BLANK_SCHEMA
+        elif len(found) > 1:                                        # 둘 이상이면 어느 것인지 알 수 없어 비워 둠
+            row["스키마 비고"] = f"스키마명이 여러 개 ({' / '.join(found)})"
+        if not k:
+            row["스키마 비고"] = ""
         row.update(c)
         ck = (k, c["Column"].lower())
         row["Comment"] = comments.get(ck, "")
@@ -172,10 +185,10 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
         rows.append(row)
 
     n_cols = sum(1 for c in cols if c["Column"])
-    n_code = sum(1 for r in rows if r["Comment"] == NO_SOURCE_COLUMN)
-    n_src = sum(1 for r in rows if r["Comment"]) - n_code
+    n_none = sum(1 for r in rows if r["Comment"].startswith(NO_SOURCE))
+    n_src = sum(1 for r in rows if r["Comment"]) - n_none
     lines = [f"엑셀 읽기 완료: 테이블 {len(used)}개 / 컬럼 {n_cols}개",
-             f"COMMENT: 원천테이블.원천칼럼 {n_src}개 / {NO_SOURCE_COLUMN} {n_code}개 / 없음 {n_cols - n_src - n_code}개"]
+             f"COMMENT: 원천테이블.원천칼럼 {n_src}개 / {NO_SOURCE} {n_none}개 / 매핑 없음 {n_cols - n_src - n_none}개"]
     only_mapping = [n for k, n in mapped.items() if k not in defined]
     no_table = [n for k, n in used.items() if k not in schemas]
     no_schema = [n for k, n in used.items() if k in schemas and not schemas[k]]
@@ -185,17 +198,19 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
     if no_table or no_schema or many:
         lines += ["", "[확인 필요] 스키마를 정할 수 없어 DDL 에서 빠지는 테이블"]
         if no_table:
-            lines.append(f"- 테이블정의 시트에 없음 {_names(no_table)}")
+            lines.append(f"- {UNMAPPED_SCHEMA} (테이블정의 시트에 없는 테이블) {_names(no_table)}")
         if no_schema:
-            lines.append(f"- 주제영역(대)가 비어 있음 {_names(no_schema)}")
+            lines.append(f"- {BLANK_SCHEMA} (주제영역(대)가 빈칸) {_names(no_schema)}")
         if many:
-            lines.append(f"- 주제영역(대)가 서로 다르게 여러 번 적힘 {_names(many)}")
-    if no_mapping or no_src_table:
+            lines.append(f"- 스키마명이 여러 개 (주제영역(대)가 서로 다름) {_names(many)}")
+    if no_mapping or no_src_table or no_desc:
         lines += ["", "[확인 필요] COMMENT"]
         if no_mapping:
             lines.append(f"- 매핑정의 시트에 없어서 COMMENT 가 비는 컬럼 {_names(no_mapping)}")
         if no_src_table:
             lines.append(f"- 원천칼럼만 있고 원천테이블이 비어 있음 {_names(no_src_table)}")
+        if no_desc:
+            lines.append(f"- 원천칼럼도 변환 설명도 비어 있음 {_names(no_desc)}")
     if hangul or only_def or only_mapping or notes:
         lines += ["", "[참고]"] + [f"- {n}" for n in notes]
         if hangul:

@@ -4,7 +4,7 @@
 # - 표준 라이브러리만 사용 (Langflow 커스텀 컴포넌트에 그대로 붙여 넣을 수 있게)
 # - 입력: 행(dict) 목록. 1행 헤더 = Schema, Table, Column, Sort, PK_YN, FK_YN, Nullable, DataType,
 #         Length, Precision, Scale (필수: Table, Column, DataType / 나머지 선택, 한글 헤더도 인식)
-# - 수준: 오류(DDL 에서 제외) / 경고(자동으로 고쳐서 DDL 생성) / 참고
+# - 수준: 오류(DDL 에서 제외) / 경고(자동으로 고치거나, 빈칸이 있는 컬럼만 빼고 DDL 생성) / 참고
 # ===================================================================================
 import csv
 import io
@@ -13,6 +13,7 @@ import re
 from collections import OrderedDict
 
 ERROR, WARN, INFO = "오류", "경고", "참고"
+NO_SCHEMA = "스키마명 없음"
 
 # -----------------------------------------------------------------------------------
 # 1. 헤더
@@ -32,12 +33,13 @@ HEADER_ALIASES = OrderedDict([
     ("table_comment", ["Table Comment", "테이블한글명", "테이블논리명", "테이블설명"]),
     ("pk", ["PK_YN", "PK", "PK(Y/N)", "pk여부", "기본키"]),
     ("fk", ["FK_YN", "FK", "FK(Y/N)", "fk여부", "외래키"]),
+    ("schema_note", ["스키마 비고"]),          # 'Bronze 설계 엑셀 읽기' 가 스키마를 못 정한 이유를 적는 열
 ])
 REQUIRED_FIELDS = ("table", "column", "type")
 FIELD_LABEL = {"schema": "Schema", "table": "Table", "column": "Column", "type": "DataType",
                "sort": "Sort", "length": "Length", "precision": "Precision", "scale": "Scale",
                "nullable": "Nullable", "comment": "컬럼한글명", "table_comment": "테이블한글명",
-               "pk": "PK_YN", "fk": "FK_YN"}
+               "pk": "PK_YN", "fk": "FK_YN", "schema_note": "스키마 비고"}
 
 
 def _norm(s):
@@ -350,6 +352,8 @@ class ColumnSpec:
         self.comment, self.table_comment, self.pk = comment, table_comment, pk
         self.sort, self.length, self.nullable, self.fk = sort, length, nullable, fk
         self.ok = True
+        self.missing = []          # 빈칸이라 이 컬럼만 빼는 이유. 예) ['속성순번 없음']
+        self.schema_note = ""      # 스키마가 빈 이유. 예) '맵핑된 스키마명 없음'
 
     @property
     def table_key(self):
@@ -384,6 +388,8 @@ class Result:
     def __init__(self):
         self.issues = []
         self.columns = []          # 모든 행 (ok=False 포함)
+        self.no_column = OrderedDict()   # 테이블 키 → [(행, 스키마, 테이블)] 컬럼명이 빈 행
+        self.no_table = []         # [(행, 컬럼)] 테이블명이 빈 행
         self.header_error = ""
 
     def add(self, level, row_no, table, column, value, message):
@@ -402,7 +408,8 @@ class Result:
         return out
 
     def table_has_error(self, key):
-        return any(not c.ok for c in self.tables.get(key, [])) or any(
+        """빈칸 때문에 빠지는 컬럼(missing)은 오류로 보지 않는다."""
+        return any(not c.ok and not c.missing for c in self.tables.get(key, [])) or any(
             i.level == ERROR and i.row_no is None and i.table.lower() == _display(*key).lower()
             for i in self.issues)
 
@@ -509,6 +516,8 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         res.add(INFO, None, "", "", "", "FK_YN 은 DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 미지원)")
 
     get = lambda r, f: r.get(hm[f]) if f in hm else None       # noqa: E731
+    # 속성순번 빈칸을 따지는 경우: 설계 엑셀 템플릿이거나, Sort 열에 값이 하나라도 있을 때
+    use_sort = "sort" in hm and ("schema_note" in hm or any(not is_blank(get(r, "sort")) for r in rows))
     for idx, r in enumerate(rows):
         row_no = first_row_no + idx
         if all(is_blank(v) for v in r.values()):
@@ -519,10 +528,12 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
             schema, table = table.rsplit(".", 1)
         schema = schema or (default_schema or "")
         if not table:
-            res.add(ERROR, row_no, "", column, "", "테이블명이 비어 있음 → 행 제외")
+            res.add(ERROR, row_no, "", column, "", "테이블명 없음 → 행 제외")
+            res.no_table.append((row_no, column))
             continue
         if not column:
-            res.add(ERROR, row_no, _display(schema, table), "", "", "컬럼명이 비어 있음 → 행 제외")
+            res.add(WARN, row_no, _display(schema, table), "", "", f"칼럼명(영문) 없음 (엑셀 {row_no}행) → 컬럼 제외")
+            res.no_column.setdefault((schema.lower(), table.lower()), []).append((row_no, schema, table))
             continue
         prec, sc, ln = get(r, "precision"), get(r, "scale"), get(r, "length")
         dtype, tmsgs = validate_type(raw_type, prec, sc, ln)
@@ -530,16 +541,28 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         if dtype and dtype.startswith("decimal("):
             p_out, s_out = (int(x) for x in dtype[8:-1].split(","))
         sort_raw, sort = get(r, "sort"), None
+        missing = []                                            # 빈칸이면 오류로 막지 않고 그 컬럼만 뺀다
         try:
             sort = to_int(sort_raw)
+            if sort is None and use_sort:
+                missing.append("속성순번 없음")
         except ValueError:
-            tmsgs = tmsgs + [(WARN, f"Sort '{sort_raw}' 가 정수가 아님 → 이 테이블은 입력 순서로 생성")]
+            missing.append(f"속성순번이 숫자가 아님 ({text(sort_raw)})")
+        if not raw_type:
+            missing.append("데이터 타입 없음")
+        elif raw_type.lower() == "decimal" and is_blank(prec) and is_blank(ln):
+            missing.append("정밀도 없음")
+        if missing:
+            tmsgs = [m for m in tmsgs if m[0] != ERROR] + [(WARN, f"{x} → 컬럼 제외") for x in missing]
         nul = _nullable(get(r, "nullable"))
         if nul == "bad":
             tmsgs = tmsgs + [(WARN, f"Nullable '{text(get(r, 'nullable'))}' 을 알 수 없음 (Y/N) → NULL 허용으로 봄")]
         spec = ColumnSpec(row_no, schema, table, column, raw_type, dtype, p_out, s_out,
                           text(get(r, "comment")), text(get(r, "table_comment")), _yn(get(r, "pk")),
                           sort=sort, length=text(ln), nullable=nul, fk=_yn(get(r, "fk")))
+        spec.missing, spec.schema_note = missing, text(get(r, "schema_note"))
+        if missing:
+            spec.ok = False
         res.columns.append(spec)
         disp = _display(schema, table)
         for level, msg in check_name(column, "컬럼") + tmsgs:
@@ -575,25 +598,23 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         if gaps:
             res.add(INFO, gaps[0], disp, "", "", "같은 테이블이 엑셀에서 떨어진 위치에 다시 나옴 (순서는 입력 순서대로)")
         if require_schema and not cols[0].schema:
-            res.add(ERROR, first, disp, "", "", "Schema 가 비어 있음 → 테이블 제외")
+            res.add(ERROR, first, disp, "", "", f"{cols[0].schema_note or NO_SCHEMA} → 테이블 제외")
             for c in cols:
                 c.ok = False
+            names_seen[key] = disp
         # Sort
         if "sort" in hm:
-            sorts = [c.sort for c in cols]
-            if any(s is None for s in sorts):
-                if any(isinstance(s, int) for s in sorts):
-                    res.add(WARN, first, disp, "", "", "Sort 가 빈 컬럼이 있음 → 이 테이블은 입력 순서로 생성")
-            else:
-                dup = sorted({s for s in sorts if isinstance(s, int) and sorts.count(s) > 1})
-                if dup:
-                    res.add(WARN, first, disp, "", ", ".join(map(str, dup)), "Sort 값이 중복 → 같은 값은 입력 순서로 생성")
-                ints = sorted(s for s in sorts if isinstance(s, int))
-                if ints and not dup and ints != list(range(ints[0], ints[0] + len(ints))):
-                    res.add(INFO, first, disp, "", "", "Sort 값이 연속되지 않음 (순서만 사용)")
+            ints = sorted(c.sort for c in cols if isinstance(c.sort, int))
+            dup = sorted({s for s in ints if ints.count(s) > 1})
+            if dup:
+                res.add(WARN, first, disp, "", ", ".join(map(str, dup)), "속성순번(Sort)이 중복 → 같은 값은 입력 순서로 생성")
+            elif ints and ints != list(range(ints[0], ints[0] + len(ints))):
+                res.add(INFO, first, disp, "", "", "속성순번(Sort)이 연속되지 않음 (순서만 사용)")
         # 컬럼 중복
         seen = {}
         for c in cols:
+            if c.missing:                                       # 어차피 빠지는 컬럼은 중복으로 보지 않음
+                continue
             k = c.column.lower()
             if k in seen:
                 res.add(ERROR, c.row_no, disp, c.column, "", f"컬럼명 중복 ({seen[k]}행과 같음)")
@@ -615,7 +636,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
                 res.add(WARN, c.row_no, disp, c.column, c.raw_type, "PK 컬럼이 실수형(real/double) → 비교·MERGE 오차 주의")
             if c.pk and c.nullable is True:
                 res.add(WARN, c.row_no, disp, c.column, "Y", "PK 컬럼인데 Nullable = Y")
-        if not any(c.ok for c in cols):
+        if key not in names_seen and not any(c.ok for c in cols):
             res.add(ERROR, None, disp, "", "", "정상 컬럼이 하나도 없음 → 테이블 제외")
         names_seen.setdefault(key, disp)
     for nm, n in hangul_schemas.items():
@@ -672,35 +693,53 @@ class DDLResult:
     def __init__(self, validation):
         self.validation = validation
         self.statements = []
-        self.created = []          # (테이블, 컬럼 수)
+        self.created = []          # (테이블, 컬럼 수, 뺀 컬럼 수)
         self.skipped = []          # (테이블, 사유)
 
+    def excluded_comment(self):
+        """SQL 맨 위에 붙일 주석: DDL 을 만들지 않은 테이블과 이유"""
+        lines = []
+        if self.skipped:
+            lines.append(f"-- ===== DDL 을 만들지 않은 테이블 {len(self.skipped)}개 =====")
+            lines += [_comment_line(f"{disp.rsplit('.', 1)[-1]} : {why}") for disp, why in self.skipped]
+        if self.validation.no_table:
+            lines.append(f"-- ===== 테이블명(영문)이 없어 읽지 못한 행 {len(self.validation.no_table)}개 =====")
+            lines += [_comment_line(f"엑셀 {row}행 : 테이블명(영문) 없음" + (f" (컬럼 {col})" if col else ""))
+                      for row, col in self.validation.no_table]
+        return "\n".join(lines)
+
     def sql(self):
-        return "\n\n".join(self.statements) + ("\n" if self.statements else "")
+        parts = [p for p in [self.excluded_comment()] + self.statements if p]
+        return "\n\n".join(parts) + ("\n" if parts else "")
 
     def summary(self):
         return (f"DDL {len(self.created)}개 생성 · 제외 테이블 {len(self.skipped)}개 · "
                 f"검증 오류 {self.validation.count(ERROR)} / 경고 {self.validation.count(WARN)}")
 
     def table_rows(self):
-        rows = [OrderedDict([("테이블", t), ("컬럼 수", n), ("결과", "생성")]) for t, n in self.created]
+        rows = [OrderedDict([("테이블", t), ("컬럼 수", n), ("결과", f"생성 (컬럼 {d}개 제외)" if d else "생성")])
+                for t, n, d in self.created]
         rows += [OrderedDict([("테이블", t), ("컬럼 수", ""), ("결과", "제외: " + why)]) for t, why in self.skipped]
         return rows
 
 
-def render_table(cols, opt, note=""):
+def _comment_line(s):
+    """SQL 주석 한 줄. 줄바꿈이 있으면 주석 밖으로 나가므로 한 줄로 편다."""
+    return "-- " + re.sub(r"\s+", " ", str(s)).strip()
+
+
+def render_table(cols, opt, notes=(), dropped_pks=()):
     c0 = cols[0]
     schema = (c0.schema or opt.schema).lower()
     parts = [p for p in (opt.catalog, schema, c0.table.lower()) if p]
     full = ".".join(quote_ident(p) for p in parts)
     lines = []
     cols = ordered(cols)
-    pks = [c.column.lower() for c in cols if c.pk]
+    pks = [c.column.lower() for c in cols if c.pk] + [f"{n}(제외됨)" for n in dropped_pks]
     lines.append(f"-- PK : {', '.join(pks) or '없음'}")           # Iceberg/Presto 는 PK 제약이 없어 주석으로만 남김
     if _HANGUL.search(schema):
         lines.append("-- ***스키마명 영문 선언 필요!!")
-    if note:
-        lines.append(f"-- {note}")
+    lines += [_comment_line(n) for n in notes]
     lines.append(f"CREATE TABLE {'IF NOT EXISTS ' if opt.if_not_exists else ''}{full} (")
     body = []
     if opt.audit_columns:
@@ -729,9 +768,25 @@ def render_table(cols, opt, note=""):
 
 
 def _first_error(v, disp):
-    """제외 사유에 붙일 첫 오류: ' (컬럼: 내용)'"""
-    i = next((i for i in v.issues if i.level == ERROR and i.table == disp), None)
-    return f" ({i.column + ': ' if i.column else ''}{i.message})" if i else ""
+    """제외 사유에 붙일 첫 오류: ' (컬럼: 내용)'. 더 있으면 '외 N건'"""
+    errs = [i for i in v.issues if i.level == ERROR and i.table == disp and i.row_no is not None]
+    if not errs:
+        return ""
+    i = errs[0]
+    return f" ({i.column + ': ' if i.column else ''}{i.message}{f' 외 {len(errs) - 1}건' if len(errs) > 1 else ''})"
+
+
+def _column_notes(v, key, cols):
+    """DDL 위 주석에 적을, 빠진 컬럼과 이유"""
+    out = []
+    for c in cols:
+        if c.ok:
+            continue
+        why = ", ".join(c.missing) or next(
+            (i.message for i in v.issues if i.level == ERROR and i.row_no == c.row_no and i.column == c.column), "오류")
+        out.append(f"{c.column.lower()} : {why} (컬럼 제외)")
+    out += [f"엑셀 {row}행 : 칼럼명(영문) 없음 (컬럼 제외)" for row, _, _ in v.no_column.get(key, [])]
+    return out
 
 
 def build_ddl(rows, opt=None, header_overrides=None):
@@ -745,13 +800,23 @@ def build_ddl(rows, opt=None, header_overrides=None):
         disp = _display(cols[0].schema, cols[0].table)
         has_err = v.table_has_error(key)
         good = [c for c in cols if c.ok]
+        if opt.require_schema and not cols[0].schema:
+            res.skipped.append((disp, cols[0].schema_note or NO_SCHEMA))
+            continue
         if not good:
-            res.skipped.append((disp, "정상 컬럼 없음" + _first_error(v, disp)))
+            if all(c.missing for c in cols):
+                why = ", ".join(OrderedDict.fromkeys(m for c in cols for m in c.missing))
+                res.skipped.append((disp, f"만들 수 있는 컬럼이 없음 ({why})"))
+            else:
+                res.skipped.append((disp, "만들 수 있는 컬럼이 없음" + _first_error(v, disp)))
             continue
         if has_err and opt.skip_error_tables:
-            res.skipped.append((disp, "검증 오류 있음" + _first_error(v, disp)))
+            res.skipped.append((disp, "오류 있음" + _first_error(v, disp)))
             continue
-        dropped = ", ".join(f"{c.column}({c.row_no}행)" for c in cols if not c.ok)
-        res.statements.append(render_table(good, opt, f"주의: 오류 컬럼 제외됨 ({dropped})" if has_err else ""))
-        res.created.append((disp, len(good)))
+        notes = _column_notes(v, key, cols)
+        res.statements.append(render_table(good, opt, notes, [c.column.lower() for c in cols if c.pk and not c.ok]))
+        res.created.append((disp, len(good), len(notes)))
+    for key, items in v.no_column.items():                      # 모든 행에 컬럼명이 없는 테이블
+        if key not in v.tables:
+            res.skipped.append((_display(items[0][1], items[0][2]), "만들 수 있는 컬럼이 없음 (칼럼명(영문) 없음)"))
     return res

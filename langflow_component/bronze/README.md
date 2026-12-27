@@ -21,7 +21,7 @@
 ```
 
 - 엑셀은 첫 노드의 **설계 엑셀 파일** 칸에 템플릿 원본을 그대로 올립니다. Read File 노드는 쓰지 않습니다.
-- DDL 컴포넌트도 안에서 같은 검증을 합니다. 오류가 있는 테이블은 DDL 에서 빠지고, 이유는 **생성 결과** 출력에 나옵니다.
+- DDL 컴포넌트도 안에서 같은 검증을 합니다. 만들지 않은 테이블과 뺀 컬럼은 이유와 함께 SQL 주석에 적습니다 (아래 "DDL 주석").
 - 시트를 직접 정리한 엑셀을 Read File 로 읽어 연결하는 예전 방식도 그대로 됩니다 (아래 "합쳐진 표의 형식").
 
 ## 설계 엑셀 템플릿
@@ -55,8 +55,9 @@
 | E | 칼럼명(영문) | 칼럼정의의 칼럼명(영문)과 연결 (대소문자 무시) |
 | Q | 원천테이블 | COMMENT |
 | R | 원천칼럼(복수 허용) | COMMENT |
+| S | 변환 설명 | 원천칼럼이 비었을 때의 COMMENT |
 
-- COMMENT 는 `원천테이블.원천칼럼` 입니다. **원천칼럼이 비어 있으면 `공통코드`** 를 넣습니다.
+- COMMENT 는 `원천테이블.원천칼럼` 입니다. **원천칼럼이 비어 있으면 `원천없음-{변환 설명}`** 을 넣습니다. 변환 설명도 비어 있으면 `원천없음` 입니다.
 - 원천칼럼 칸에 여러 개를 적었으면 적힌 그대로 넣습니다 (예: `TB_CUST.FIRST_NM, LAST_NM`). 줄바꿈은 쉼표로 바꿉니다.
 - 같은 컬럼이 여러 행이면 모두 이어 붙입니다 (예: `TB_A.X, TB_B.Y`).
 - 매핑정의에 아예 없는 컬럼은 COMMENT 를 넣지 않고 **읽기 결과** 에 이름을 적습니다.
@@ -64,23 +65,31 @@
 
 **공통**
 
-- 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 에서 빠집니다. **읽기 결과** 출력에 이름이 나옵니다.
+- 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 을 만들지 않습니다. SQL 맨 위 주석과 **읽기 결과** 출력에 이름이 나옵니다.
+- **속성순번, 데이터 타입, 칼럼명(영문)** 이 비었거나 decimal 인데 정밀도가 빈 컬럼은 그 컬럼만 빼고 DDL 을 만듭니다. PK 여부, NULL 허용, 길이, 스케일은 비어 있어도 됩니다.
 - 시트나 헤더가 없거나 파일을 열 수 없으면(문서 보안, 암호, `.xls`) 오류가 나고 멈춥니다.
 - 시트 이름이 다르면 고급 옵션에서 바꿉니다.
 
 ## DDL 주석
 
 ```sql
+-- ===== DDL 을 만들지 않은 테이블 2개 =====
+-- pur_po : 스키마명 없음
+-- loc_rltn : 맵핑된 스키마명 없음
+
 -- PK : order_id, order_dtm
 -- ***스키마명 영문 선언 필요!!
+-- rmk : 속성순번 없음 (컬럼 제외)
 CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
     ...
-    order_id bigint COMMENT '공통코드',
+    order_id bigint COMMENT '원천없음-채번',
     order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'
 ```
 
-- 테이블마다 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음` 입니다.
-- 스키마(주제영역(대))에 한글이 한 글자라도 있으면 둘째 줄을 넣습니다. 스키마 이름을 영문으로 바꾼 뒤 실행하세요.
+- **맨 위**: DDL 을 만들지 않은 테이블과 이유. 주제영역(대)가 빈칸이면 `스키마명 없음`, 테이블정의에 없으면 `맵핑된 스키마명 없음` 입니다.
+- **테이블마다**: 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음`, 빠진 컬럼이 PK 면 `key2(제외됨)` 으로 적습니다.
+- 스키마(주제영역(대))에 한글이 한 글자라도 있으면 `***스키마명 영문 선언 필요!!` 를 넣습니다. 스키마 이름을 영문으로 바꾼 뒤 실행하세요.
+- 뺀 컬럼은 `컬럼명 : 이유 (컬럼 제외)` 로 적습니다. 칼럼명(영문)이 없으면 엑셀 행 번호로 적습니다.
 
 ### 검증 결과 CSV
 
@@ -107,7 +116,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 | `Schema` | ✔ | 스키마. 비어 있으면 그 테이블은 오류 |
 | `Table` | ✔ | 테이블명 |
 | `Column` | ✔ | 컬럼명 |
-| `Sort` | | 컬럼 순서. 테이블의 모든 컬럼에 정수가 있으면 이 순서로 DDL 생성, 아니면 엑셀 행 순서 |
+| `Sort` | | 컬럼 순서. 빈 컬럼은 빠짐. 표 전체에 값이 하나도 없으면 엑셀 행 순서 |
 | `PK_YN` | | DDL 위에 `-- PK : ...` 주석. PK 인데 Nullable = Y, 실수형이면 경고 |
 | `FK_YN` | | DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 없음). 읽기만 함 |
 | `Nullable` | | `Y`/`N`. 기본은 DDL 에 반영 안 함. 옵션을 켜면 `N` → `NOT NULL` |
@@ -125,10 +134,10 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 |---|---|
 | 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
-| decimal | Precision(과 Length) 없음, Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
+| decimal | Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자 (한글 스키마는 경고), 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
 | 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 (DDL 에서만 확인) |
-| 누락 | Schema/Table/Column/DataType 빈칸, 필수 헤더 없음 |
+| 누락 | Schema/Table 빈칸, 필수 헤더 없음 |
 
 **경고** — 자동으로 고치거나 그대로 생성
 
@@ -140,7 +149,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 | decimal 인데 Precision 빈칸, Length 있음 | Length 를 Precision 으로 사용 |
 | `decimal(10,2)` 인데 Precision/Scale 열은 12,2 | DataType 값 `decimal(10,2)` |
 | 스키마에 한글 | 그대로 생성하고 DDL 위에 `-- ***스키마명 영문 선언 필요!!` |
-| Sort 빈칸·정수 아님 | 그 테이블은 엑셀 행 순서로 생성 |
+| Sort(속성순번)·DataType·Column 빈칸, decimal 인데 Precision 과 Length 빈칸, Sort 가 숫자가 아님 | 그 컬럼만 빼고 생성, DDL 위 주석에 적음 |
 | Sort 값 중복 | 같은 값끼리는 엑셀 행 순서 |
 | Nullable 이 Y/N 이 아님 | NULL 허용으로 봄 |
 | PK 인데 Nullable = Y, PK 가 real/double | 그대로 생성 |
@@ -155,7 +164,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 |---|---|---|
 | 검증 | (없음) | 설계 데이터만 연결. 스키마는 엑셀의 Schema 열을 씀 |
 | DDL | 카탈로그 | 예) `iceberg_data`. 스키마는 엑셀의 Schema 열만 씀 |
-| | 오류 있는 테이블은 제외 | 기본 켜짐. 끄면 오류 컬럼만 빼고 생성 (`-- 주의:` 주석) |
+| | 오류 있는 테이블은 제외 | 타입·이름이 **잘못된** 컬럼이 있을 때. 기본 켜짐. 끄면 그 컬럼만 빼고 생성하고 주석에 적음 |
 | | base_dt 파티션 | 기본 켜짐. `partitioning = ARRAY['base_dt']` 추가 |
 | | (옵션 없음) 시스템 컬럼 | 모든 테이블 **맨 앞에** `btch_id varchar, base_dt date, ld_dtm timestamp, src_sys_cd varchar` 를 항상 추가 |
 | | (고급) Nullable = N 이면 NOT NULL | 기본 꺼짐. Presto Iceberg 의 NOT NULL 지원을 확인한 뒤 켜기 |

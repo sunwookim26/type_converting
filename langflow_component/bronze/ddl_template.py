@@ -29,7 +29,7 @@ class BronzeIcebergDDL(Component):
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data Iceberg 카탈로그 이름 (비우면 생략)"),
         BoolInput(name="skip_error_tables", display_name="오류 있는 테이블은 제외", value=True,
-                  info="끄면 오류 컬럼만 빼고 나머지로 생성 (주석으로 표시)"),
+                  info="타입·이름이 잘못된 컬럼이 있을 때. 끄면 그 컬럼만 빼고 생성 (주석으로 표시). 빈칸이 있는 컬럼은 이 옵션과 상관없이 그 컬럼만 뺌"),
         BoolInput(name="partition_by_base_dt", display_name="base_dt 파티션", value=True,
                   info="WITH 에 partitioning = ARRAY['base_dt'] 추가"),
         BoolInput(name="not_null", display_name="Nullable = N 이면 NOT NULL", value=False, advanced=True,
