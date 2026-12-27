@@ -923,7 +923,7 @@ class BronzeTypeValidator(Component):
     ]
 
     def _validate(self):
-        res = validate_rows(collect_rows(self.metadata), require_schema=True)
+        res = validate_rows(collect_rows(self.metadata), require_schema=True, audit_columns=True)   # DDL 과 같은 기준
         self.status = res.header_error or res.summary()
         return res
 

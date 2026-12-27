@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자 (한글 스키마는 경고), 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
-| 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 (DDL 에서만 확인) |
+| 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 |
 | 누락 | Schema/Table 빈칸, 필수 헤더 없음 |
 
 **경고** — 자동으로 고치거나 그대로 생성

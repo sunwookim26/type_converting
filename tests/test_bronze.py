@@ -274,6 +274,14 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual([o.name for o in V.outputs], ["report", "issues"])
         self.assertEqual([i.name for i in V.inputs], ["metadata"])
 
+    def test_validator_same_rules_as_ddl(self):
+        """DDL 에서 빠지는 이유가 검증 결과에도 나와야 한다"""
+        r = rows(["bronze", "t", "base_dt", 1, "N", "N", "Y", "date", None, None, None],
+                 ["bronze", "t", "reg_dtm", 2, "N", "N", "Y", "DATETIME", None, None, None], headers=NEW_H)
+        report = self.ns["Bronze_Validator.py"]["BronzeTypeValidator"](metadata=r).build_report().text
+        self.assertIn("- t - base_dt : 공통 적재 컬럼과 이름이 같음", report)
+        self.assertIn("- t - reg_dtm : 표준 타입 아님: datetime → timestamp 로 변환", report)
+
     def test_validation_csv(self):
         import csv as _csv
         import tempfile
