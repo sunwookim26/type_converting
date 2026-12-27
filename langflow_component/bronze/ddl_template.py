@@ -12,7 +12,7 @@ from langflow_component.bronze.common_template import collect_rows, header_overr
 
 class BronzeIcebergDDL(Component):
     display_name = "Bronze Iceberg DDL"
-    description = ("Bronze 논리설계 엑셀(Parse File 결과)로 Iceberg(Presto) CREATE TABLE 문을 만든다. "
+    description = ("Bronze 설계 데이터로 Iceberg(Presto) CREATE TABLE 문을 만든다. "
                    "시스템 컬럼 4개를 맨 앞에 넣고 Sort 순서로 컬럼을 놓는다. 검증을 같이 돌려 오류 테이블/컬럼은 제외한다.")
     icon = "table"
     name = "BronzeIcebergDDL"
@@ -24,7 +24,7 @@ class BronzeIcebergDDL(Component):
             input_types=["DataFrame", "Data", "Message"],
             is_list=True,
             required=True,
-            info="Parse File 결과 (또는 검증 컴포넌트의 '정리된 데이터')",
+            info="'Bronze 설계 엑셀 읽기' 의 설계 데이터 (또는 Read File 결과)",
         ),
         MessageTextInput(name="catalog", display_name="카탈로그", value="",
                          info="watsonx.data Iceberg 카탈로그 이름 (비우면 생략)"),

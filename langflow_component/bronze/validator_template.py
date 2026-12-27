@@ -24,7 +24,7 @@ class BronzeTypeValidator(Component):
             input_types=["DataFrame", "Data", "Message"],
             is_list=True,
             required=True,
-            info="Parse File 결과. 1행 헤더: Schema, Table, Column, Sort, PK_YN, FK_YN, Nullable, DataType, Length, Precision, Scale",
+            info="'Bronze 설계 엑셀 읽기' 의 설계 데이터 (또는 Read File 결과). 1행 헤더: Schema, Table, Column, Sort, PK_YN, FK_YN, Nullable, DataType, Length, Precision, Scale",
         ),
     ]
 

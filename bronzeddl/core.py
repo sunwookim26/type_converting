@@ -118,6 +118,7 @@ PRESTO_RESERVED = {
     "THEN", "TRUE", "UESCAPE", "UNION", "UNNEST", "USING", "VALUES", "WHEN", "WHERE", "WITH",
 }
 _NAME_OK = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 MAX_NAME_LEN = 128
 
 # 공통 적재 컬럼 (DDL 옵션으로 맨 앞에 붙일 때. RAW DDL 과 같은 순서)
@@ -485,7 +486,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
     res = Result()
     rows = [r for r in (rows or []) if isinstance(r, dict)]
     if not rows:
-        res.header_error = "입력 데이터가 비어 있음 (Parse File 결과 확인)"
+        res.header_error = "입력 데이터가 비어 있음 (앞 노드의 출력 확인)"
         res.add(ERROR, None, "", "", "", res.header_error)
         return res
     headers = []
@@ -550,11 +551,14 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
 
     # 테이블 단위
     names_seen = {}
+    hangul_schemas = OrderedDict()
     for key, cols in res.tables.items():
         disp = _display(cols[0].schema, cols[0].table)
         first = cols[0].row_no
         for nm, kind in ((cols[0].table, "테이블"), (cols[0].schema, "스키마")):
-            if nm:
+            if nm and kind == "스키마" and _HANGUL.search(nm):       # 설계 단계의 한글 스키마는 막지 않고 DDL 에 주석으로 알림
+                hangul_schemas[nm] = hangul_schemas.get(nm, 0) + 1
+            elif nm:
                 for level, msg in check_name(nm, kind):
                     res.add(level, first, disp, "", nm, msg)
                     if level == ERROR:
@@ -614,6 +618,8 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         if not any(c.ok for c in cols):
             res.add(ERROR, None, disp, "", "", "정상 컬럼이 하나도 없음 → 테이블 제외")
         names_seen.setdefault(key, disp)
+    for nm, n in hangul_schemas.items():
+        res.add(WARN, None, "", "", nm, f"스키마명 '{nm}' 에 한글이 있음 → 영문 선언 필요 (테이블 {n}개)")
     return res
 
 
@@ -682,7 +688,7 @@ class DDLResult:
         return rows
 
 
-def render_table(cols, opt):
+def render_table(cols, opt, note=""):
     c0 = cols[0]
     schema = (c0.schema or opt.schema).lower()
     parts = [p for p in (opt.catalog, schema, c0.table.lower()) if p]
@@ -690,8 +696,11 @@ def render_table(cols, opt):
     lines = []
     cols = ordered(cols)
     pks = [c.column.lower() for c in cols if c.pk]
-    if pks:
-        lines.append(f"-- PK: {', '.join(pks)} (Iceberg/Presto 는 PK 제약 미지원, 참고용)")
+    lines.append(f"-- PK : {', '.join(pks) or '없음'}")           # Iceberg/Presto 는 PK 제약이 없어 주석으로만 남김
+    if _HANGUL.search(schema):
+        lines.append("-- ***스키마명 영문 선언 필요!!")
+    if note:
+        lines.append(f"-- {note}")
     lines.append(f"CREATE TABLE {'IF NOT EXISTS ' if opt.if_not_exists else ''}{full} (")
     body = []
     if opt.audit_columns:
@@ -742,10 +751,7 @@ def build_ddl(rows, opt=None, header_overrides=None):
         if has_err and opt.skip_error_tables:
             res.skipped.append((disp, "검증 오류 있음" + _first_error(v, disp)))
             continue
-        sql = render_table(good, opt)
-        if has_err:
-            dropped = ", ".join(f"{c.column}({c.row_no}행)" for c in cols if not c.ok)
-            sql = f"-- 주의: 오류 컬럼 제외됨 ({dropped})\n" + sql
-        res.statements.append(sql)
+        dropped = ", ".join(f"{c.column}({c.row_no}행)" for c in cols if not c.ok)
+        res.statements.append(render_table(good, opt, f"주의: 오류 컬럼 제외됨 ({dropped})" if has_err else ""))
         res.created.append((disp, len(good)))
     return res

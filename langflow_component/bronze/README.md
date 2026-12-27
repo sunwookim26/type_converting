@@ -1,28 +1,66 @@
 # Bronze 논리설계 → 검증 · Iceberg(Presto) DDL (Langflow)
 
 > **붙여 넣을 파일**
+> - [`Bronze_ExcelReader.py`](Bronze_ExcelReader.py) — 설계 엑셀 템플릿 읽기 (시트 2개를 표 하나로)
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
 > - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
 > - [`Bronze_DDL.py`](Bronze_DDL.py) — Iceberg(Presto) DDL 생성
-> - 파일 저장은 기존 [`../DDL_SaveToSql.py`](../DDL_SaveToSql.py) 를 그대로 씁니다.
+> - 파일 저장은 [`../DDL_SaveToSql.py`](../DDL_SaveToSql.py) 를 씁니다.
 >
 > 각각 Langflow **Custom Component** 를 추가하고 Code 창 내용을 지운 뒤 통째로 붙여 넣고 **Check & Save**.
-> 표준 라이브러리만 사용합니다. `*_template.py`, `common_template.py` 는 개발용이라 붙여 넣지 않습니다.
+> `*_template.py` 는 개발용이라 붙여 넣지 않습니다.
 
 ## 플로우
 
 ```
-① 검증 (설정 없음, Parse File 만 연결)
-[Parse File] ──▶ [Bronze 데이터타입 검증] ──(검증 결과)──▶ [Chat Output]
-                                          └─(문제 목록)──▶ [Bronze 검증 결과 CSV] ──(저장 결과)──▶ [Chat Output]
+① 검증
+[Bronze 설계 엑셀 읽기] ──(설계 데이터)──▶ [Bronze 데이터타입 검증] ──(문제 목록)──▶ [Bronze 검증 결과 CSV]
 
 ② DDL
-[Parse File] ──▶ [Bronze Iceberg DDL] ──(DDL)──▶ [DDL 파일 저장]
-                                       └─(생성 결과)──▶ [Chat Output] (선택)
+[Bronze 설계 엑셀 읽기] ──(설계 데이터)──▶ [Bronze Iceberg DDL] ──(DDL)──▶ [DDL 파일 저장]
 ```
 
-- DDL 컴포넌트도 안에서 같은 검증을 하므로 Parse File 에 바로 연결합니다. 오류가 있는 테이블은 DDL 에서 빠집니다.
-- 입력은 DataFrame / Data / Message(CSV·TSV·마크다운 표 텍스트) 모두 받습니다.
+- 엑셀은 첫 노드의 **설계 엑셀 파일** 칸에 템플릿 원본을 그대로 올립니다. Read File 노드는 쓰지 않습니다.
+- DDL 컴포넌트도 안에서 같은 검증을 합니다. 오류가 있는 테이블은 DDL 에서 빠지고, 이유는 **생성 결과** 출력에 나옵니다.
+- 시트를 직접 정리한 엑셀을 Read File 로 읽어 연결하는 예전 방식도 그대로 됩니다 (아래 "합쳐진 표의 형식").
+
+## 설계 엑셀 템플릿
+
+모든 시트는 **1행이 헤더, 2행부터 데이터**이고 병합된 칸이 없습니다. 열은 헤더 이름으로 찾습니다 (공백·줄바꿈·칼럼/컬럼 차이는 무시).
+
+**칼럼정의** (A~M열만 읽고 N열부터는 읽지 않음)
+
+| 열 | 헤더 | 쓰는 곳 |
+|---|---|---|
+| B | 테이블명(영문) | 테이블명 |
+| C | 속성순번 | 컬럼 순서 |
+| E | 칼럼명(영문) | 컬럼명 |
+| G | PK 여부 | DDL 위 주석 |
+| I | NULL 허용 | `NOT NULL` (옵션을 켤 때만) |
+| J | 데이터 타입 | 표준 타입 → Presto Iceberg 타입 |
+| K, L, M | 길이, 정밀도, 스케일 | decimal 자릿수 (길이는 정밀도가 비었을 때만) |
+
+**테이블정의** (A~E열)
+
+| 열 | 헤더 | 쓰는 곳 |
+|---|---|---|
+| A | 주제영역(대) | 스키마 |
+| D | 테이블명(영문) | 칼럼정의의 테이블명(영문)과 연결 (대소문자 무시) |
+
+- 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 에서 빠집니다. **읽기 결과** 출력에 이름이 나옵니다.
+- 시트나 헤더가 없거나 파일을 열 수 없으면(문서 보안, 암호, `.xls`) 오류가 나고 멈춥니다.
+- 시트 이름이 다르면 고급 옵션에서 바꿉니다.
+
+## DDL 위 주석
+
+```sql
+-- PK : order_id, order_dtm
+-- ***스키마명 영문 선언 필요!!
+CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
+```
+
+- 테이블마다 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음` 입니다.
+- 스키마(주제영역(대))에 한글이 한 글자라도 있으면 둘째 줄을 넣습니다. 스키마 이름을 영문으로 바꾼 뒤 실행하세요.
 
 ### 검증 결과 CSV
 
@@ -38,7 +76,9 @@
 - 테이블명에는 스키마를 붙이지 않습니다. 테이블 전체 문제는 컬럼이 빈칸입니다.
 - 저장 폴더는 Langflow 가 돌아가는 PC 기준 (기본 `Downloads/langflow_ddl`), 파일 이름 뒤에 날짜·시간을 붙여 덮어쓰지 않습니다.
 
-## 엑셀 형식
+## 합쳐진 표의 형식
+
+`Bronze 설계 엑셀 읽기` 가 만드는 표이고, 검증과 DDL 컴포넌트가 읽는 형식입니다.
 
 1행 헤더, 컬럼 한 개당 한 행. 헤더는 공백·`_`·대소문자를 무시하고 비교합니다.
 
@@ -48,7 +88,7 @@
 | `Table` | ✔ | 테이블명 |
 | `Column` | ✔ | 컬럼명 |
 | `Sort` | | 컬럼 순서. 테이블의 모든 컬럼에 정수가 있으면 이 순서로 DDL 생성, 아니면 엑셀 행 순서 |
-| `PK_YN` | | DDL 위에 `-- PK: ...` 참고 주석. PK 인데 Nullable = Y, 실수형이면 경고 |
+| `PK_YN` | | DDL 위에 `-- PK : ...` 주석. PK 인데 Nullable = Y, 실수형이면 경고 |
 | `FK_YN` | | DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 없음). 읽기만 함 |
 | `Nullable` | | `Y`/`N`. 기본은 DDL 에 반영 안 함. 옵션을 켜면 `N` → `NOT NULL` |
 | `DataType` | ✔ | Presto 타입 (`varchar`, `bigint`, `decimal`, `timestamp` …) |
@@ -66,7 +106,7 @@
 | 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision(과 Length) 없음, Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
-| 이름 | 한글·공백·특수문자, 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
+| 이름 | 한글·공백·특수문자 (한글 스키마는 경고), 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
 | 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 (DDL 에서만 확인) |
 | 누락 | Schema/Table/Column/DataType 빈칸, 필수 헤더 없음 |
 
@@ -79,6 +119,7 @@
 | 대문자 이름 `Order_Dt` | `order_dt` |
 | decimal 인데 Precision 빈칸, Length 있음 | Length 를 Precision 으로 사용 |
 | `decimal(10,2)` 인데 Precision/Scale 열은 12,2 | DataType 값 `decimal(10,2)` |
+| 스키마에 한글 | 그대로 생성하고 DDL 위에 `-- ***스키마명 영문 선언 필요!!` |
 | Sort 빈칸·정수 아님 | 그 테이블은 엑셀 행 순서로 생성 |
 | Sort 값 중복 | 같은 값끼리는 엑셀 행 순서 |
 | Nullable 이 Y/N 이 아님 | NULL 허용으로 봄 |
@@ -92,7 +133,7 @@
 
 | 컴포넌트 | 옵션 | 설명 |
 |---|---|---|
-| 검증 | (없음) | Parse File 결과만 연결. 스키마는 엑셀의 Schema 열을 씀 |
+| 검증 | (없음) | 설계 데이터만 연결. 스키마는 엑셀의 Schema 열을 씀 |
 | DDL | 카탈로그 | 예) `iceberg_data`. 스키마는 엑셀의 Schema 열만 씀 |
 | | 오류 있는 테이블은 제외 | 기본 켜짐. 끄면 오류 컬럼만 빼고 생성 (`-- 주의:` 주석) |
 | | base_dt 파티션 | 기본 켜짐. `partitioning = ARRAY['base_dt']` 추가 |
@@ -121,7 +162,7 @@
 ```
 
 ```sql
--- PK: order_id (Iceberg/Presto 는 PK 제약 미지원, 참고용)
+-- PK : order_id
 CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
     btch_id varchar,
     base_dt date,
@@ -141,6 +182,7 @@ WITH (
 
 ```
 bronzeddl/core.py                                검증 + DDL 로직 (표준 라이브러리)
+bronzeddl/excel.py                               설계 엑셀 템플릿 읽기 (openpyxl)
 langflow_component/bronze/*_template.py          컴포넌트 클래스 (개발용)
 langflow_component/bronze/Bronze_*.py            Langflow 에 붙여 넣는 파일 (자동 생성)
 tools/build_bronze_component.py                  생성. 확인만: --check

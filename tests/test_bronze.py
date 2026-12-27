@@ -173,7 +173,7 @@ class DDLTest(unittest.TestCase):
                  headers=H + ["컬럼한글명", "PK", "테이블한글명"])
         sql = build_ddl(r, DDLOptions(schema="bronze", audit_columns=True, if_not_exists=False,
                                       table_properties="format_version=2\npartitioning=ARRAY['id']")).sql()
-        self.assertIn("-- PK: id", sql)
+        self.assertIn("-- PK : id", sql)
         self.assertIn("CREATE TABLE bronze.brz_a (", sql)
         self.assertIn("    btch_id varchar,\n    base_dt date,\n    ld_dtm timestamp,\n    src_sys_cd varchar,\n"
                       "    id bigint COMMENT '아이디'\n)", sql)
@@ -226,7 +226,7 @@ def install_fake_langflow():
     mods = {n: types.ModuleType(n) for n in
             ["langflow", "langflow.custom", "langflow.io", "langflow.schema", "langflow.schema.message"]}
     mods["langflow.custom"].Component = Component
-    for n in ["BoolInput", "HandleInput", "IntInput", "MessageTextInput", "MultilineInput", "Output", "DropdownInput"]:
+    for n in ["BoolInput", "FileInput", "HandleInput", "IntInput", "MessageTextInput", "MultilineInput", "Output", "DropdownInput"]:
         setattr(mods["langflow.io"], n, type(n, (_In,), {}))
     mods["langflow.schema"].DataFrame = DataFrame
     mods["langflow.schema"].Data = Data
@@ -359,7 +359,7 @@ class LogicalDesignHeaderTest(unittest.TestCase):
         sql = build_ddl(self.R).sql()
         self.assertIn("CREATE TABLE IF NOT EXISTS bronze.brz_order (\n    order_id bigint,\n    cust_nm varchar,\n"
                       "    order_amt decimal(18,2)\n)", sql)
-        self.assertIn("-- PK: order_id", sql)
+        self.assertIn("-- PK : order_id", sql)
         self.assertNotIn("NOT NULL", sql)                          # 기본은 Nullable 반영 안 함
 
     def test_length_as_precision(self):
@@ -435,6 +435,102 @@ class StandardTypeTest(unittest.TestCase):
         r = rows(["bronze", "t", "nm", 1, "N", "N", "Y", "nvarchar", 100, None, None],
                  ["bronze", "t", "run_time", 2, "N", "N", "Y", "Duration", None, None, None], headers=NEW_H)
         self.assertIn("    nm varchar,\n    run_time integer\n)", build_ddl(r).sql())
+
+
+COL_H = ["테이블명(한글)", "테이블명(영문)", "속성순번", "칼럼명(한글)", "칼럼명(영문)", "칼럼설명", "PK 여부", "FK 여부",
+         "NULL 허용", "데이터 타입", "길이", "정밀도", "스케일"]
+TAB_H = ["주제영역(대)", "주제영역(중)", "엔터티명(한글)", "테이블명(영문)", "테이블정의"]
+
+
+class ExcelReaderTest(unittest.TestCase):
+    """설계 엑셀 템플릿(칼럼정의 + 테이블정의) → 표 하나 → DDL"""
+    COLS = [["주문", "BRZ_ORDER", 2, "금액", "ORDER_AMT", "", "N", "N", "Y", "decimal", None, 18, 2],
+            ["주문", "BRZ_ORDER", 1, "번호", "ORDER_ID", "", "Y", "N", "N", "biginteger", None, None, None],
+            ["고객", "brz_cust", 1, "이름", "cust_nm", "", "N", "N", "Y", "varchar", 50, None, None]]
+    TABS = [["영업", "주문", "주문", "brz_order", "설명"], ["sales", "고객", "고객", "BRZ_CUST ", "설명"]]
+
+    def setUp(self):
+        try:
+            import openpyxl  # noqa: F401
+            import pandas  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("openpyxl/pandas 없음")
+        import tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.mods = install_fake_langflow()
+
+    def book(self, cols=None, tabs=None, col_h=COL_H, tab_h=TAB_H, names=("칼럼정의", "테이블정의")):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        wb.active.title = "표지"
+        for name, head, data in ((names[0], col_h, cols or self.COLS), (names[1], tab_h, tabs or self.TABS)):
+            ws = wb.create_sheet(name)
+            ws.append(head)
+            for r in data:
+                ws.append(r)
+        path = os.path.join(self.dir.name, "design.xlsx")
+        wb.save(path)
+        return path
+
+    def comp(self, fname, cls, **kw):
+        path = os.path.join(ROOT, "langflow_component", "bronze", fname)
+        ns = {"__name__": "lf_" + fname[:-3]}
+        with open(path, encoding="utf-8") as fh:
+            exec(compile(fh.read(), path, "exec"), ns)
+        return ns[cls](**kw)
+
+    def ddl(self, path):
+        r = self.comp("Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path)
+        d = self.comp("Bronze_DDL.py", "BronzeIcebergDDL", metadata=[r.build_design()], catalog="my_catalog")
+        return d.build_sql().text, r
+
+    def test_excel_to_ddl(self):
+        sql, r = self.ddl(self.book())
+        self.assertTrue(sql.startswith('-- PK : order_id\n-- ***스키마명 영문 선언 필요!!\n'
+                                       'CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order ('), sql)
+        self.assertIn("src_sys_cd varchar,\n    order_id bigint,\n    order_amt decimal(18,2)\n", sql)     # 속성순번 순서
+        self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.sales.brz_cust (", sql)          # 영문 스키마는 경고 없음
+        self.assertIn("테이블 2개 / 컬럼 3개", r.build_report().text)
+
+    def test_columns_after_m_are_ignored(self):
+        cols = [c + ["X", "bigint", 99] for c in self.COLS]
+        sql, _ = self.ddl(self.book(cols, col_h=COL_H + ["테이블명(영문)", "데이터 타입", "스케일"]))
+        self.assertIn("order_amt decimal(18,2)", sql)
+        with self.assertRaisesRegex(ValueError, "스케일"):                       # N열 이후에만 있으면 없는 것으로 봄
+            self.ddl(self.book(cols, col_h=COL_H[:12] + ["다른이름", "스케일", "a", "b"]))
+
+    def test_schema_not_resolved(self):
+        cols = self.COLS + [["", n, 1, "", "id", "", "Y", "N", "N", "integer", None, None, None]
+                            for n in ("t_none", "t_blank", "t_dup")]
+        tabs = self.TABS + [[None, "", "", "t_blank", ""], ["a", "", "", "t_dup", ""], ["b", "", "", "t_dup", ""],
+                            ["a", "", "", "t_unused", ""]]
+        sql, r = self.ddl(self.book(cols, tabs))
+        self.assertEqual(sql.count("CREATE TABLE"), 2)
+        rep = r.build_report().text
+        for s in ("테이블정의 시트에 없음 1개: t_none", "비어 있음 1개: t_blank", "t_dup(a / b)", "컬럼이 없음 1개: t_unused",
+                  "영문 선언 필요 1개: 영업"):
+            self.assertIn(s, rep)
+
+    def test_header_and_sheet_name_variants(self):
+        h = ["테이블명 (한글)", "테이블명\n(영문)", "속성 순번", "컬럼명(한글)", "컬럼명(영문)", "컬럼설명", "PK여부", "FK여부",
+             "Null 허용", "데이터타입", "길이", "정밀도", "스케일"]
+        self.assertIn("order_amt decimal(18,2)", self.ddl(self.book(col_h=h, names=("컬럼정의 ", "테이블 정의")))[0])
+
+    def test_errors_stop(self):
+        bad = os.path.join(self.dir.name, "drm.xlsx")
+        with open(bad, "wb") as f:
+            f.write(b"not a zip")
+        for path, msg in ((self.book(names=("칼럼정의", "다른시트")), "'테이블정의' 시트가 없습니다"), (bad, "DRM"),
+                          (os.path.join(self.dir.name, "none.xlsx"), "찾을 수 없습니다"), ("", "올려 주세요")):
+            with self.assertRaisesRegex(ValueError, msg):
+                self.comp("Bronze_ExcelReader.py", "BronzeExcelReader", excel_file=path).build_design()
+
+    def test_hangul_schema_is_warning_once(self):
+        rows_ = [{"Schema": "영업", "Table": t, "Column": "id", "DataType": "integer"} for t in ("a", "b")]
+        res = validate_rows(rows_, require_schema=True)
+        self.assertEqual(res.count(ERROR), 0)
+        self.assertEqual([i.message for i in res.issues if i.level == WARN], ["스키마명 '영업' 에 한글이 있음 → 영문 선언 필요 (테이블 2개)"])
 
 
 if __name__ == "__main__":
