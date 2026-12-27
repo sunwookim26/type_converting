@@ -1164,19 +1164,26 @@ def _blank(v):
     return "" if v is None else v
 
 
-# 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
-RAW_CATALOG = "raw_iceberg"
-
-
-def system_schema(code: str) -> str:
-    """입력한 원천 시스템 코드 → raw 존 스키마명(소문자). 스키마명으로 쓸 수 없는 글자가 있으면 ValueError."""
-    name = (code or "").strip().lower()
-    if not name:
-        raise ValueError("원천 시스템 코드를 입력하세요. 예) abc → raw_iceberg.abc.<테이블>")
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
-        raise ValueError(f"원천 시스템 코드 '{code}' 는 스키마 이름으로 쓸 수 없습니다. "
-                         "영문으로 시작하고 영문·숫자·밑줄(_)만 입력하세요 (점·공백·하이픈 불가). 예) ABC 1.0 → abc1")
-    return name
+# raw 존 규칙: {카탈로그}.{스키마 = 원천 시스템 코드 소문자}.{테이블명 소문자}. 카탈로그와 스키마는 둘 다 직접 입력한다.
+def ddl_target(catalog, schema):
+    """입력한 카탈로그·스키마 → (소문자 카탈로그, 소문자 스키마). 비었거나 쓸 수 없는 글자가 있으면 ValueError."""
+    names, blank, bad = [], [], []
+    for label, value in (("카탈로그", catalog), ("원천 시스템 코드(스키마)", schema)):
+        name = str(value or "").strip().lower()
+        names.append(name)
+        if not name:
+            blank.append(label)
+        elif not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            bad.append(f"{label} '{value}'")
+    msg = []
+    if blank:
+        msg.append(f"{', '.join(blank)} 입력이 비어 있습니다. 입력해야 DDL 을 만듭니다.")
+    if bad:
+        msg.append(f"{', '.join(bad)} 는 이름으로 쓸 수 없습니다. 영문으로 시작하고 영문·숫자·밑줄(_)만 "
+                   "입력하세요 (점·공백·하이픈 불가). 예) ABC 1.0 → abc1")
+    if msg:
+        raise ValueError(" ".join(msg))
+    return names[0], names[1]
 
 
 class Result:
@@ -1361,11 +1368,12 @@ class SourceToIcebergDDLMSSQL2019(Component):
             required=True,
             info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)",
         ),
-        MessageTextInput(name="schema_name", display_name="원천 시스템 코드 (스키마)", value="", required=True,
-                         info="직접 입력. 소문자로 바뀌어 스키마가 됨. 예) abc → raw_iceberg.abc.table_temp. "
+        MessageTextInput(name="catalog", display_name="카탈로그", value="", required=True,
+                         info="필수. 테이블을 만들 Iceberg 카탈로그 이름. 비우면 오류. "
                               "영문·숫자·밑줄만 가능 (점·공백 불가)"),
-        MessageTextInput(name="catalog", display_name="카탈로그", value=RAW_CATALOG, advanced=True,
-                         info="raw 존 카탈로그 (프로젝트 고정값 raw_iceberg)"),
+        MessageTextInput(name="schema_name", display_name="원천 시스템 코드 (스키마)", value="", required=True,
+                         info="필수. 소문자로 바뀌어 스키마가 됨. 예) abc → {카탈로그}.abc.table_temp. 비우면 오류. "
+                              "영문·숫자·밑줄만 가능 (점·공백 불가)"),
         MessageTextInput(name="table_prefix", display_name="테이블명 접두어", value="", advanced=True,
                          info="예) lz_ora_"),
         DropdownInput(name="target_engine", display_name="타겟 엔진", options=["presto", "spark"],
@@ -1403,10 +1411,9 @@ class SourceToIcebergDDLMSSQL2019(Component):
         Output(display_name="매핑 리포트", name="mapping_report", method="build_mapping_report"),
     ]
 
-    def _schema(self) -> str:
-        return system_schema(getattr(self, "schema_name", ""))
-
     def _convert(self):
+        # 카탈로그·스키마가 비었으면 여기서 멈춘다 (세 출력 모두 이 함수를 거치므로 뒤 노드로 흐르지 않음)
+        catalog, schema = ddl_target(getattr(self, "catalog", ""), getattr(self, "schema_name", ""))
         rows = collect_rows(self.metadata)
         if not rows:
             raise ValueError("메타데이터 행이 없습니다. 입력(엑셀 파싱 결과)을 확인하세요.")
@@ -1415,8 +1422,8 @@ class SourceToIcebergDDLMSSQL2019(Component):
             header_overrides = json.loads(self.header_mapping)
         only = [t.strip() for t in (self.only_tables or "").split(",") if t.strip()] or None
         opt = Options(
-            catalog=(getattr(self, "catalog", RAW_CATALOG) or RAW_CATALOG).strip(),
-            schema=self._schema(),
+            catalog=catalog,
+            schema=schema,
             table_prefix=(self.table_prefix or "").strip(),
             lowercase=bool(self.lowercase),
             sanitize=bool(self.sanitize),

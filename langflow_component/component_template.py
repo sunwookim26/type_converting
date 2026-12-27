@@ -13,7 +13,7 @@ from langflow.schema.message import Message
 
 # --- BEGIN DEV IMPORT ---
 from ddlconv.core import (  # noqa: F401
-    RAW_CATALOG, Options, system_schema, convert_rows, parse_properties, parse_table_text, resolve_headers,
+    Options, convert_rows, ddl_target, parse_properties, parse_table_text, resolve_headers,
     resolve_source,
 )
 # --- END DEV IMPORT ---
@@ -87,11 +87,12 @@ class SourceToIcebergDDL__SUFFIX__(Component):
             required=True,
             info="엑셀 파싱 결과. 1행 헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N)",
         ),
-        MessageTextInput(name="schema_name", display_name="원천 시스템 코드 (스키마)", value="", required=True,
-                         info="직접 입력. 소문자로 바뀌어 스키마가 됨. 예) abc → raw_iceberg.abc.table_temp. "
+        MessageTextInput(name="catalog", display_name="카탈로그", value="", required=True,
+                         info="필수. 테이블을 만들 Iceberg 카탈로그 이름. 비우면 오류. "
                               "영문·숫자·밑줄만 가능 (점·공백 불가)"),
-        MessageTextInput(name="catalog", display_name="카탈로그", value=RAW_CATALOG, advanced=True,
-                         info="raw 존 카탈로그 (프로젝트 고정값 raw_iceberg)"),
+        MessageTextInput(name="schema_name", display_name="원천 시스템 코드 (스키마)", value="", required=True,
+                         info="필수. 소문자로 바뀌어 스키마가 됨. 예) abc → {카탈로그}.abc.table_temp. 비우면 오류. "
+                              "영문·숫자·밑줄만 가능 (점·공백 불가)"),
         MessageTextInput(name="table_prefix", display_name="테이블명 접두어", value="", advanced=True,
                          info="예) lz_ora_"),
         DropdownInput(name="target_engine", display_name="타겟 엔진", options=["presto", "spark"],
@@ -129,10 +130,9 @@ class SourceToIcebergDDL__SUFFIX__(Component):
         Output(display_name="매핑 리포트", name="mapping_report", method="build_mapping_report"),
     ]
 
-    def _schema(self) -> str:
-        return system_schema(getattr(self, "schema_name", ""))
-
     def _convert(self):
+        # 카탈로그·스키마가 비었으면 여기서 멈춘다 (세 출력 모두 이 함수를 거치므로 뒤 노드로 흐르지 않음)
+        catalog, schema = ddl_target(getattr(self, "catalog", ""), getattr(self, "schema_name", ""))
         rows = collect_rows(self.metadata)
         if not rows:
             raise ValueError("메타데이터 행이 없습니다. 입력(엑셀 파싱 결과)을 확인하세요.")
@@ -141,8 +141,8 @@ class SourceToIcebergDDL__SUFFIX__(Component):
             header_overrides = json.loads(self.header_mapping)
         only = [t.strip() for t in (self.only_tables or "").split(",") if t.strip()] or None
         opt = Options(
-            catalog=(getattr(self, "catalog", RAW_CATALOG) or RAW_CATALOG).strip(),
-            schema=self._schema(),
+            catalog=catalog,
+            schema=schema,
             table_prefix=(self.table_prefix or "").strip(),
             lowercase=bool(self.lowercase),
             sanitize=bool(self.sanitize),

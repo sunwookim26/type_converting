@@ -1147,19 +1147,26 @@ def _blank(v):
     return "" if v is None else v
 
 
-# 프로젝트 raw 존 규칙: raw_iceberg.{원천시스템 코드 소문자}.{테이블명 소문자}
-RAW_CATALOG = "raw_iceberg"
-
-
-def system_schema(code: str) -> str:
-    """입력한 원천 시스템 코드 → raw 존 스키마명(소문자). 스키마명으로 쓸 수 없는 글자가 있으면 ValueError."""
-    name = (code or "").strip().lower()
-    if not name:
-        raise ValueError("원천 시스템 코드를 입력하세요. 예) abc → raw_iceberg.abc.<테이블>")
-    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
-        raise ValueError(f"원천 시스템 코드 '{code}' 는 스키마 이름으로 쓸 수 없습니다. "
-                         "영문으로 시작하고 영문·숫자·밑줄(_)만 입력하세요 (점·공백·하이픈 불가). 예) ABC 1.0 → abc1")
-    return name
+# raw 존 규칙: {카탈로그}.{스키마 = 원천 시스템 코드 소문자}.{테이블명 소문자}. 카탈로그와 스키마는 둘 다 직접 입력한다.
+def ddl_target(catalog, schema):
+    """입력한 카탈로그·스키마 → (소문자 카탈로그, 소문자 스키마). 비었거나 쓸 수 없는 글자가 있으면 ValueError."""
+    names, blank, bad = [], [], []
+    for label, value in (("카탈로그", catalog), ("원천 시스템 코드(스키마)", schema)):
+        name = str(value or "").strip().lower()
+        names.append(name)
+        if not name:
+            blank.append(label)
+        elif not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            bad.append(f"{label} '{value}'")
+    msg = []
+    if blank:
+        msg.append(f"{', '.join(blank)} 입력이 비어 있습니다. 입력해야 DDL 을 만듭니다.")
+    if bad:
+        msg.append(f"{', '.join(bad)} 는 이름으로 쓸 수 없습니다. 영문으로 시작하고 영문·숫자·밑줄(_)만 "
+                   "입력하세요 (점·공백·하이픈 불가). 예) ABC 1.0 → abc1")
+    if msg:
+        raise ValueError(" ".join(msg))
+    return names[0], names[1]
 
 
 class Result:

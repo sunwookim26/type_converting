@@ -201,7 +201,7 @@ class CheckerComponentTest(unittest.TestCase):
         Message = self.mods["langflow.schema.message"].Message
         DataFrame = self.mods["langflow.schema"].DataFrame
         Save = self.ns["DDL_SaveFile.py"]["SaveDDLFile"]
-        ddl = "-- 총 테이블 1개\nCREATE TABLE IF NOT EXISTS raw_iceberg.abc.t (\n    a integer COMMENT '한글'\n);"
+        ddl = "-- 총 테이블 1개\nCREATE TABLE IF NOT EXISTS raw_x.abc.t (\n    a integer COMMENT '한글'\n);"
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "sub")
             s = Save(text=Message(text=ddl), folder=folder, file_name="abc:ddl.sql", add_timestamp=False,

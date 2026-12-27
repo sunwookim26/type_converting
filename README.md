@@ -32,7 +32,7 @@
 >
 > Langflow 에서 Custom Component 를 추가하고, Code 창 내용을 지운 뒤 파일 내용을 통째로 붙여 넣고 저장하세요.
 > 타입 변환 규칙은 파일마다 고정되어 있습니다. 별도 설치도 필요 없습니다.
-> 컴포넌트의 **원천 시스템 코드 (스키마)** 칸에 코드를 직접 입력하면 `raw_iceberg.{시스템}.{테이블}` 로 만들어집니다 (예: 시스템 코드가 `ABC` 면 `raw_iceberg.abc.table_temp`).
+> 컴포넌트의 **카탈로그**와 **원천 시스템 코드 (스키마)** 를 직접 입력하세요. `{카탈로그}.{시스템}.{테이블}` 로 만들어지고, 하나라도 비우면 오류가 나서 다음 노드로 넘어가지 않습니다.
 > 원천 DDL / Iceberg DDL 은 **텍스트(Message)** 로 출력됩니다.
 
 Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 받아
@@ -99,12 +99,8 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 
 | 옵션 | 설명 |
 |---|---|
-| **원천 시스템 코드 (스키마)** | **필수 입력.** 직접 입력한 코드가 소문자로 바뀌어 스키마가 됨. 비어 있거나 점·공백·하이픈이 있으면 오류 |
-| (고급) 카탈로그 | 기본 `raw_iceberg` (프로젝트 고정값) |
-
-테이블 이름 규칙 (raw 존): **`raw_iceberg.{원천 시스템 소문자}.{테이블명 소문자}`**
-예) 시스템 코드 `ABC`, 테이블 `TABLE_TEMP` → `raw_iceberg.abc.table_temp`
-(스키마 이름에는 점과 공백을 쓸 수 없으므로, 버전이 붙은 시스템은 `ABC 1.0` 대신 `abc1` 로 입력)
+| **카탈로그** | **필수 입력.** 테이블을 만들 Iceberg 카탈로그 이름 |
+| **원천 시스템 코드 (스키마)** | **필수 입력.** 소문자로 바뀌어 스키마가 됨 |
 | (고급) 테이블명 접두어 | 예) `lz_ora_` |
 | (고급) 타겟 엔진 | `presto`(기본) / `spark` |
 | (고급) TIME 처리 / 타임존 timestamp 처리 | Presto 가 Iceberg time·timestamptz 를 지원하지 않으면 `varchar` / `timestamp` |
@@ -116,6 +112,12 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 | (고급) base_dt 파티션 | Iceberg DDL 에 `partitioning = ARRAY['base_dt']` 추가 (기본 켜짐). 공통 적재 컬럼을 끄면 적용 안 됨 |
 | (고급) 컬럼 COMMENT 에 원천 타입 | 기본 켜짐. 원천 DDL 과 같은 표기로 `COMMENT 'src: ALN(100)'` 처럼 넣음 (예: `YORN` → `integer` 라도 원래 예/아니요 값인 걸 알 수 있음, 공통 적재 컬럼에는 안 붙음) |
 | (고급) 이름 소문자 변환 / 이름 정리 / IF NOT EXISTS | |
+
+테이블 이름 규칙: **`{카탈로그}.{원천 시스템 코드 소문자}.{테이블명 소문자}`**
+예) 카탈로그 `my_catalog`, 시스템 코드 `ABC`, 테이블 `TABLE_TEMP` → `my_catalog.abc.table_temp`
+
+- 카탈로그와 시스템 코드는 영문으로 시작하고 영문·숫자·밑줄(`_`)만 쓸 수 있습니다. 버전이 붙은 시스템은 `ABC 1.0` 대신 `abc1` 로 입력합니다.
+- 둘 중 하나라도 비어 있거나 쓸 수 없는 글자가 있으면 오류가 나고, 원천 DDL · Iceberg DDL · 매핑 리포트 모두 만들지 않습니다.
 
 ### 공통 적재 컬럼
 
@@ -131,7 +133,7 @@ Langflow 에서 파싱한 엑셀(원천 시스템 테이블/컬럼 정의)을 �
 - 원천 컬럼 이름이 이 중 하나와 같으면 매핑 리포트 `확인사항` 에 경고가 나옵니다 (DDL 에 같은 컬럼이 두 번 들어가므로 원천 컬럼명 변경 필요).
 - 컬럼을 바꾸려면 `ddlconv/core.py` 의 `AUDIT_COLUMNS` 만 고치고 파일을 다시 생성하면 됩니다.
 
-### 4. 결과 예 (MS-SQL, 위 엑셀, 시스템 코드 `ABC`)
+### 4. 결과 예 (MS-SQL, 위 엑셀, 카탈로그 `my_catalog`, 시스템 코드 `ABC`)
 
 **원천 DDL**
 
@@ -152,7 +154,7 @@ CREATE TABLE dbo.TB_ORDER (
 -- 제외 테이블: 없음
 
 -- 원천 PK: order_id, order_no (Iceberg/Presto 는 PK 제약 미지원, 참고용)
-CREATE TABLE IF NOT EXISTS raw_iceberg.abc.tb_order (
+CREATE TABLE IF NOT EXISTS my_catalog.abc.tb_order (
     btch_id varchar,
     base_dt date,
     ld_dtm timestamp,

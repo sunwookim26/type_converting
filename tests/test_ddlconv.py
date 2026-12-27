@@ -215,7 +215,7 @@ class ConvertTest(unittest.TestCase):
         self.assertIn("partitioning = ARRAY['dt']", res.iceberg_ddl[0])
 
     def test_base_dt_partition(self):
-        res = convert_rows(sample_rows(), "mssql", Options(catalog="raw_iceberg", schema="abc1"))
+        res = convert_rows(sample_rows(), "mssql", Options(catalog="raw_x", schema="abc1"))
         for ddl in res.iceberg_ddl:
             self.assertEqual(ddl.count("partitioning = ARRAY['base_dt']"), 1)
         self.assertNotIn("partitioning", res.source_sql())                # 원천 DDL 에는 넣지 않음
@@ -356,7 +356,7 @@ class LangflowComponentTest(unittest.TestCase):
             rows = [{"Schema": "S", "Table": "T1", "Column": f"C{i}", "Data Type": t, "Max Length": ml,
                      "Precision": p, "Scale": sc, "PK(Y/N)": "Y" if i == 0 else "N"}
                     for i, (t, ml, p, sc, _) in enumerate(SYSTEM_SAMPLES[key])]
-            ice = self.make(rows, fname, catalog="", schema_name="ABC").build_iceberg_ddl().text
+            ice = self.make(rows, fname, schema_name="ABC").build_iceberg_ddl().text
             for i, (*_, expected) in enumerate(SYSTEM_SAMPLES[key]):
                 self.assertIn(f"c{i} {expected}", ice, f"{fname}: {ice}")
         self.assertEqual(len(names), len(SYSTEM_FILES))                             # 컴포넌트 이름 중복 없음
@@ -381,14 +381,26 @@ class LangflowComponentTest(unittest.TestCase):
 
     def test_raw_zone_naming(self):
         rows = [{"Schema": "dbo", "Table": "TABLE_TEMP", "Column": "ID", "Data Type": "int"}]
-        comp = self.make(rows, "DDL_MSSQL_2017.py", schema_name="ABC")
-        del comp.catalog                                                    # 기본값(고급 옵션 미입력)
-        self.assertIn("CREATE TABLE IF NOT EXISTS raw_iceberg.abc.table_temp (", comp.build_iceberg_ddl().text)
+        comp = self.make(rows, "DDL_MSSQL_2017.py", catalog=" RAW_X ", schema_name="ABC")
+        self.assertIn("CREATE TABLE IF NOT EXISTS raw_x.abc.table_temp (", comp.build_iceberg_ddl().text)
         comp = self.make(rows, "DDL_MSSQL_2017.py", schema_name=" abc_2 ")
         self.assertIn("CREATE TABLE IF NOT EXISTS iceberg_data.abc_2.table_temp (", comp.build_iceberg_ddl().text)
         for bad in ("", "  ", "ABC 1.0", "a-b", "a.b", "1abc", "한글", None):
-            with self.assertRaises(ValueError):
-                self.make(rows, "DDL_MSSQL_2017.py", schema_name=bad).build_iceberg_ddl()
+            for kw in ({"schema_name": bad}, {"catalog": bad}):
+                comp = self.make(rows, "DDL_MSSQL_2017.py", **kw)
+                for build in (comp.build_iceberg_ddl, comp.build_source_ddl, comp.build_mapping_report):   # 어느 출력도 흐르지 않음
+                    with self.assertRaises(ValueError):
+                        build()
+
+    def test_catalog_and_schema_are_required_inputs(self):
+        rows = [{"Schema": "dbo", "Table": "T", "Column": "ID", "Data Type": "int"}]
+        for fname in SYSTEM_FILES:
+            comp = self.make(rows, fname, catalog="", schema_name="")
+            with self.assertRaisesRegex(ValueError, "카탈로그, 원천 시스템 코드.*비어"):
+                comp.build_iceberg_ddl()
+            del comp.catalog, comp.schema_name                                       # 값이 아예 없어도 같은 오류
+            with self.assertRaisesRegex(ValueError, "비어"):
+                comp.build_iceberg_ddl()
 
     def test_oracle_number_without_precision_source(self):
         rows = [{"Schema": "S", "Table": "T", "Column": "N0", "Data Type": "NUMBER", "Max Length": 22},
@@ -402,9 +414,9 @@ class LangflowComponentTest(unittest.TestCase):
         Message = self.mods["langflow.schema.message"].Message
         text = ("Schema,Table,Column,Data Type,Max Length,Precision,Scale,PK(Y/N)\n"
                 "S,T1,ID,NUMBER,,10,0,Y\nS,T1,REG_DT,DATE,,,,N\nS,T1,NOTYPE,,,,,N\n")
-        comp = self.make([Message(text=text)], "DDL_Oracle_11_2_0_4.py", catalog="", schema_name="XYZ")
+        comp = self.make([Message(text=text)], "DDL_Oracle_11_2_0_4.py", catalog="raw_x", schema_name="XYZ")
         ice = comp.build_iceberg_ddl().text
-        self.assertIn("CREATE TABLE IF NOT EXISTS raw_iceberg.xyz.t1", ice)     # 카탈로그 비우면 raw_iceberg
+        self.assertIn("CREATE TABLE IF NOT EXISTS raw_x.xyz.t1", ice)
         self.assertIn("id decimal(10,0)", ice)
         self.assertIn("reg_dt timestamp", ice)
         self.assertNotIn("notype", ice)
