@@ -55,6 +55,15 @@ Custom Component (01_Bronze_ExcelReader)  →  Custom Component (02_Bronze_DDL) 
 | `01_Bronze_ExcelReader` 의 **설계 데이터** | `02_Bronze_DDL` 의 **설계 데이터** |
 | `02_Bronze_DDL` 의 **DDL** | `DDL_SaveToSql` 의 **저장할 텍스트** |
 
+**제외 목록을 따로 뽑으려면 (선택)**
+
+```
+Custom Component (02_Bronze_DDL)  →  Custom Component (99_check_column_exception)  →  Custom Component (DDL_SaveToSql)
+```
+
+[`99_check_column_exception.py`](langflow_component/bronze/99_check_column_exception.py) 는 DDL 주석에서 빠진 컬럼과 테이블만 뽑아 `테이블명 - 컬럼명 : 이유` 텍스트로 정리합니다.
+`DDL_SaveToSql` 을 하나 더 놓고 파일 이름을 `column_exception.txt` 로 바꾸면 파일로 저장됩니다.
+
 **엑셀에서 읽는 시트** (1행 헤더, 2행부터 데이터)
 
 | 시트 | 쓰는 곳 |

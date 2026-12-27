@@ -5,6 +5,7 @@
 > - [`Bronze_Validator.py`](Bronze_Validator.py) — 데이터타입·이름 검증
 > - [`Bronze_ValidationCSV.py`](Bronze_ValidationCSV.py) — 검증 문제 목록을 `테이블, 컬럼, 오류사유` CSV 로 저장
 > - [`02_Bronze_DDL.py`](02_Bronze_DDL.py) — Iceberg(Presto) DDL 생성
+> - [`99_check_column_exception.py`](99_check_column_exception.py) — DDL 에서 빠진 컬럼·테이블 목록을 텍스트로 정리
 > - 파일 저장은 [`../DDL_SaveToSql.py`](../DDL_SaveToSql.py) 를 씁니다.
 >
 > 각각 Langflow **Custom Component** 를 추가하고 Code 창 내용을 지운 뒤 통째로 붙여 넣고 **Check & Save**.
@@ -18,6 +19,9 @@
 
 ② DDL
 [Bronze 설계 엑셀 읽기] ──(설계 데이터)──▶ [Bronze Iceberg DDL] ──(DDL)──▶ [DDL 파일 저장]
+
+③ 제외 목록 (선택)
+[Bronze Iceberg DDL] ──(DDL)──▶ [Bronze DDL 제외 목록] ──(제외 목록)──▶ [DDL 파일 저장] (파일 이름: column_exception.txt)
 ```
 
 - 엑셀은 첫 노드의 **설계 엑셀 파일** 칸에 템플릿 원본을 그대로 올립니다. Read File 노드는 쓰지 않습니다.
@@ -104,6 +108,25 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 - 오류 먼저, 그다음 경고 (`[경고]` 를 앞에 붙임). 참고는 넣지 않습니다.
 - 테이블명에는 스키마를 붙이지 않습니다. 테이블 전체 문제는 컬럼이 빈칸입니다.
 - 저장 폴더는 Langflow 가 돌아가는 PC 기준 (기본 `Downloads/langflow_ddl`), 파일 이름 뒤에 날짜·시간을 붙여 덮어쓰지 않습니다.
+
+## 제외 목록
+
+`99_check_column_exception.py` 는 DDL 주석에서 빠진 것만 뽑아 텍스트로 정리합니다.
+
+```
+DDL 제외 목록: 컬럼 2개 / 테이블 2개
+
+[컬럼 제외] 2개  (테이블명 - 컬럼명 : 이유)
+ord_mst - rmk : 속성순번 없음
+ord_mst - stat_cd : 데이터 타입 없음
+
+[테이블 제외] 2개  (테이블명 : 이유)
+pur_po : 스키마명 없음
+loc_rltn : 맵핑된 스키마명 없음
+```
+
+- 칼럼명(영문)이 없는 컬럼은 컬럼명 자리에 엑셀 행 번호가 나옵니다 (`ord_mst - 엑셀 7행 : 칼럼명(영문) 없음`).
+- 저장해 둔 `.sql` 내용을 **DDL** 칸에 직접 붙여 넣어도 됩니다.
 
 ## 합쳐진 표의 형식
 

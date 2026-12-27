@@ -592,6 +592,38 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
 
+    def test_exception_list(self):
+        """99_check_column_exception: DDL 주석 → 제외 목록 텍스트"""
+        def col(table, no, name, typ, prec=None):
+            return ["", table, no, "", name, "", "N", None, None, typ, None, prec, None]
+        cols = [col("t_a", 1, "id", "integer"), col("t_a", None, "rmk", "date"), col("t_a", None, "both", None),
+                col("t_a", 3, "amt", "decimal"), col("t_a", 4, None, "date"), col("T_B", 1, "ok", "date"),
+                col("T_B", 2, "stat", None), col("t_c", 1, "ok", "date"), col("pur_po", 1, "id", "integer"),
+                col("loc_rltn", 1, "id", "integer"), col("t_bad", 1, "x", "smallint"), col(None, 1, "lost", "date")]
+        tabs = [["영업 (국내)", "", "", "t_a", ""], ["sales", "", "", "t_b", ""], ["sales", "", "", "t_c", ""],
+                [None, "", "", "pur_po", ""], ["sales", "", "", "t_bad", ""]]
+        sql, _ = self.ddl(self.book(cols, tabs))
+        Message = self.mods["langflow.schema.message"].Message
+        for value in (sql, Message(text=sql)):
+            got = self.comp("99_check_column_exception.py", "CheckColumnException", ddl=value).build_exceptions().text
+            self.assertEqual(got.split("\n"), [
+                "DDL 제외 목록: 컬럼 5개 / 테이블 4개", "",
+                "[컬럼 제외] 5개  (테이블명 - 컬럼명 : 이유)",
+                "t_a - rmk : 속성순번 없음", "t_a - both : 속성순번 없음, 데이터 타입 없음", "t_a - amt : 정밀도 없음",
+                "t_a - 엑셀 6행 : 칼럼명(영문) 없음", "t_b - stat : 데이터 타입 없음", "",
+                "[테이블 제외] 4개  (테이블명 : 이유)",
+                "pur_po : 스키마명 없음", "loc_rltn : 맵핑된 스키마명 없음",
+                "t_bad : 만들 수 있는 컬럼이 없음 (x: 'smallint': Presto Iceberg 타입이 아님 → integer)",
+                "엑셀 13행 : 테이블명(영문) 없음 (컬럼 lost)"])
+
+    def test_exception_list_empty(self):
+        sql, _ = self.ddl(self.book())
+        got = self.comp("99_check_column_exception.py", "CheckColumnException", ddl=sql).build_exceptions().text
+        self.assertEqual(got.count("\n없음"), 2)
+        for bad in ("", None, "-- 필수 헤더가 없음"):
+            with self.assertRaisesRegex(ValueError, "DDL 이 없습니다"):
+                self.comp("99_check_column_exception.py", "CheckColumnException", ddl=bad).build_exceptions()
+
     def test_comment_lines_stay_in_comment(self):
         cols = [["", "t_a", 1, "", "id", "", "Y", "N", "N", "integer", None, None, None],
                 ["", "t_a", "1\nDROP TABLE x;", "", "bad", "", "N", "N", "N", "date", None, None, None]]
