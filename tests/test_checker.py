@@ -160,12 +160,12 @@ class CheckerComponentTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mods = td._install_fake_langflow()
         cls.ns = {}
-        for fname in ("DDL_Checker.py", "DDL_MSSQL_2019.py", "DDL_SaveFile.py"):
+        for fname in ("raw/DDL_Checker.py", "raw/DDL_MSSQL_2019.py", "DDL_SaveFile.py"):
             path = os.path.join(ROOT, "langflow_component", fname)
             with open(path, encoding="utf-8") as f:
                 ns = {"__name__": "lf_" + fname[:-3]}
                 exec(compile(f.read(), path, "exec"), ns)
-            cls.ns[fname] = ns
+            cls.ns[os.path.basename(fname)] = ns
 
     def test_chain_converter_to_checker(self):
         conv = self.ns["DDL_MSSQL_2019.py"]["SourceToIcebergDDLMSSQL2019"](

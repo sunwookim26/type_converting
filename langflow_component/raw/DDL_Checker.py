@@ -4,7 +4,7 @@
 연결  : 변환 컴포넌트(DDL_*.py)의 'Iceberg DDL' 출력 → 이 컴포넌트의 'Iceberg DDL' 입력
 출력  : 점검 결과(텍스트), 점검 표(표), DDL(텍스트, 옵션에 따라 오류 테이블 제외)
 
-수정은 ddlconv/checker.py, langflow_component/checker_template.py 에서 하고
+수정은 ddlconv/checker.py, langflow_component/raw/checker_template.py 에서 하고
 `python tools/build_langflow_component.py` 로 다시 생성한다.
 """
 from langflow.custom import Component

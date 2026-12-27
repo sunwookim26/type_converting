@@ -4,7 +4,7 @@
 입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N))
 출력  : 원천 DDL(텍스트), Iceberg DDL(텍스트), 매핑 리포트(표)
 
-수정은 ddlconv/core.py, langflow_component/component_template.py 에서 하고
+수정은 ddlconv/core.py, langflow_component/raw/component_template.py 에서 하고
 `python tools/build_langflow_component.py` 로 다시 생성한다.
 """
 import json

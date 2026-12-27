@@ -1,7 +1,7 @@
 """Langflow 커스텀 컴포넌트: Iceberg(Presto) DDL 점검.
 
 이 파일은 개발용 템플릿이다. Langflow 에 붙여 넣을 파일은
-`python tools/build_langflow_component.py` 로 생성되는 `langflow_component/DDL_Checker.py`.
+`python tools/build_langflow_component.py` 로 생성되는 `langflow_component/raw/DDL_Checker.py`.
 """
 from langflow.custom import Component
 from langflow.io import BoolInput, MultilineInput, Output

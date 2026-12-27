@@ -1,10 +1,10 @@
-"""Iceberg DDL 생성기 · IBM Maximo  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
+"""Iceberg DDL 생성기 · Veeva Vault  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
 
 사용법: Langflow 에서 Custom Component 를 추가하고 Code 창 내용을 지운 뒤 이 파일 내용을 통째로 붙여 넣는다.
 입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N))
 출력  : 원천 DDL(텍스트), Iceberg DDL(텍스트), 매핑 리포트(표)
 
-수정은 ddlconv/core.py, langflow_component/component_template.py 에서 하고
+수정은 ddlconv/core.py, langflow_component/raw/component_template.py 에서 하고
 `python tools/build_langflow_component.py` 로 다시 생성한다.
 """
 import json
@@ -1348,16 +1348,16 @@ def collect_rows(items) -> list:
 
 
 # 원천 시스템 (tools/build_langflow_component.py 가 시스템별 파일을 만들 때 채운다)
-SOURCE_KEY = "maximo"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo / salesforce
-SOURCE_LABEL = "IBM Maximo"      # 화면 표시용. 예) Oracle 11.2.0.4
+SOURCE_KEY = "veeva"          # 타입 매핑 규칙: mssql / oracle / db2 / mysql / veeva / sap_abap / maximo / salesforce
+SOURCE_LABEL = "Veeva Vault"      # 화면 표시용. 예) Oracle 11.2.0.4
 
 
-class SourceToIcebergDDLMaximo(Component):
-    display_name = "Iceberg DDL · IBM Maximo"
-    description = ("IBM Maximo 테이블/컬럼 메타데이터(Schema·Table·Column·Data Type·Max Length·"
+class SourceToIcebergDDLVeevaVault(Component):
+    display_name = "Iceberg DDL · Veeva Vault"
+    description = ("Veeva Vault 테이블/컬럼 메타데이터(Schema·Table·Column·Data Type·Max Length·"
                    "Precision·Scale·PK)를 받아 원천 DDL 과 Apache Iceberg(Presto) DDL 을 텍스트로 만든다.")
     icon = "database"
-    name = "SourceToIcebergDDLMaximo"
+    name = "SourceToIcebergDDLVeevaVault"
 
     inputs = [
         HandleInput(

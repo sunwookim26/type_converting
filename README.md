@@ -4,27 +4,27 @@
 >
 > | 원천 DB · 솔루션 | 받을 파일 |
 > |---|---|
-> | Veeva Vault (메타는 Azure SQL 기준) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | Oracle 11.2.0.4 · SAP MDG 7.0 | [`DDL_SAP_ABAP.py`](langflow_component/DDL_SAP_ABAP.py) |
-> | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
-> | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_Oracle_10_2_0_5.py`](langflow_component/DDL_Oracle_10_2_0_5.py) |
-> | IBM DB2 11.1 · IBM Maximo | [`DDL_Maximo.py`](langflow_component/DDL_Maximo.py) |
-> | MS-SQL 2012 / 2019 · Syncade | [`DDL_MSSQL_2012.py`](langflow_component/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | MS-SQL 2019 · Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | Oracle 11.2.0.4 · Nexacro | [`DDL_Oracle_11_2_0_4.py`](langflow_component/DDL_Oracle_11_2_0_4.py) |
-> | MS-SQL 2019 · In house | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | MS-SQL 2019 · IdentityIQ | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | Oracle 12.2.0.1 · emro SMARTsuite 9.1 | [`DDL_Oracle_12_2_0_1.py`](langflow_component/DDL_Oracle_12_2_0_1.py) |
-> | MS-SQL 2019 | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
-> | Salesforce | [`DDL_Salesforce.py`](langflow_component/DDL_Salesforce.py) |
-> | MS-SQL 2017 · AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/DDL_MSSQL_2017.py) |
-> | MySQL 8.4 · Law.ai (메타는 SQL Server 타입) | [`DDL_MSSQL_2019.py`](langflow_component/DDL_MSSQL_2019.py) |
+> | Veeva Vault (메타는 Azure SQL 기준) | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | Oracle 11.2.0.4 · SAP MDG 7.0 | [`DDL_SAP_ABAP.py`](langflow_component/raw/DDL_SAP_ABAP.py) |
+> | MS-SQL 2017 · STARLIMS | [`DDL_MSSQL_2017.py`](langflow_component/raw/DDL_MSSQL_2017.py) |
+> | Oracle 10.2.0.5 · SAP ECC 6.0 | [`DDL_Oracle_10_2_0_5.py`](langflow_component/raw/DDL_Oracle_10_2_0_5.py) |
+> | IBM DB2 11.1 · IBM Maximo | [`DDL_Maximo.py`](langflow_component/raw/DDL_Maximo.py) |
+> | MS-SQL 2012 / 2019 · Syncade | [`DDL_MSSQL_2012.py`](langflow_component/raw/DDL_MSSQL_2012.py) / [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | MS-SQL 2019 · Manufacturing Excellence | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | Oracle 11.2.0.4 · Nexacro | [`DDL_Oracle_11_2_0_4.py`](langflow_component/raw/DDL_Oracle_11_2_0_4.py) |
+> | MS-SQL 2019 · In house | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | MS-SQL 2019 · IdentityIQ | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | Oracle 12.2.0.1 · emro SMARTsuite 9.1 | [`DDL_Oracle_12_2_0_1.py`](langflow_component/raw/DDL_Oracle_12_2_0_1.py) |
+> | MS-SQL 2019 | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
+> | Salesforce | [`DDL_Salesforce.py`](langflow_component/raw/DDL_Salesforce.py) |
+> | MS-SQL 2017 · AUD Platform | [`DDL_MSSQL_2017.py`](langflow_component/raw/DDL_MSSQL_2017.py) |
+> | MySQL 8.4 · Law.ai (메타는 SQL Server 타입) | [`DDL_MSSQL_2019.py`](langflow_component/raw/DDL_MSSQL_2019.py) |
 >
 > **고르는 기준은 엑셀의 `Data Type` 칸에 적힌 타입 이름입니다.** SAP·Maximo 처럼 솔루션 타입(`CHAR`/`NUMC`, `ALN`/`UPPER` …)으로 적혀 있으면 솔루션 파일을,
 > `VARCHAR2`, `nvarchar` 같은 DB 타입으로 적혀 있으면 그 DB 파일을 받으세요.
 > 원천 타입 → Presto(Iceberg) 타입 변환 규칙은 [주요 변환 규칙](#원천-시스템별-주요-변환-규칙-presto-iceberg) 에 있습니다.
 >
-> **DDL 점검**: [`DDL_Checker.py`](langflow_component/DDL_Checker.py) 를 Custom Component 로 하나 더 추가해서
+> **DDL 점검**: [`DDL_Checker.py`](langflow_component/raw/DDL_Checker.py) 를 Custom Component 로 하나 더 추가해서
 > 변환 컴포넌트의 **Iceberg DDL** 출력 뒤에 연결하세요 (모든 시스템 공통, [사용법](#6-ddl-점검-컴포넌트)).
 >
 > **파일로 저장**: [`DDL_SaveFile.py`](langflow_component/DDL_SaveFile.py) 를 추가해서 Iceberg DDL 을 연결하면
@@ -284,11 +284,13 @@ Presto Iceberg 기준으로 검증하고 DDL 을 만드는 컴포넌트는 [`lan
 
 | 경로 | 내용 |
 |---|---|
-| `langflow_component/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별 변환 + `DDL_Checker.py` 점검, 자동 생성) + `DDL_SaveFile.py` 파일 저장 (직접 작성) |
+| `langflow_component/raw/DDL_*.py` | **Langflow 에 붙여 넣는 파일** (원천 시스템별 변환 + `DDL_Checker.py` 점검, 자동 생성) |
+| `langflow_component/bronze/` | Bronze 논리설계 검증 · DDL ([README](langflow_component/bronze/README.md)) |
+| `langflow_component/DDL_SaveFile.py` | DDL 파일 저장. raw 와 bronze 에서 같이 씀 (직접 작성) |
 | `ddlconv/checker.py` | DDL 점검 로직 |
-| `langflow_component/checker_template.py` | 점검 컴포넌트 클래스 |
+| `langflow_component/raw/checker_template.py` | 점검 컴포넌트 클래스 |
 | `ddlconv/core.py` | 변환 로직 전체 (헤더 인식, 제외 규칙, 타입 매핑 `*_RULES`) |
-| `langflow_component/component_template.py` | Langflow 컴포넌트 클래스 (입력/출력 정의) |
+| `langflow_component/raw/component_template.py` | Langflow 컴포넌트 클래스 (입력/출력 정의) |
 | `tools/build_langflow_component.py` | 위 두 파일 + 시스템 목록(`SYSTEMS`)으로 `DDL_*.py` 생성 |
 | `ddlconv/__main__.py` | Langflow 없이 로컬에서 돌려보는 CLI |
 

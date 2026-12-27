@@ -319,7 +319,7 @@ class LangflowComponentTest(unittest.TestCase):
         cls.mods = _install_fake_langflow()
         cls.ns = {}
         for fname in SYSTEM_FILES:
-            path = os.path.join(ROOT, "langflow_component", fname)
+            path = os.path.join(ROOT, "langflow_component", "raw", fname)
             with open(path, encoding="utf-8") as f:
                 code = f.read()
             ns = {"__name__": "lf_" + fname[:-3]}

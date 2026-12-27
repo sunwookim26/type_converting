@@ -1,7 +1,7 @@
 """Langflow 커스텀 컴포넌트: 원천 메타데이터 → 원천 DDL / Iceberg(Presto) DDL.
 
 이 파일은 개발용 템플릿이다. Langflow 에 붙여 넣을 파일은
-`python tools/build_langflow_component.py` 로 생성되는 원천 시스템별 `langflow_component/DDL_*.py`.
+`python tools/build_langflow_component.py` 로 생성되는 원천 시스템별 `langflow_component/raw/DDL_*.py`.
 (아래 DEV IMPORT 구간이 ddlconv/core.py 내용으로 통째로 치환되어 단일 파일이 된다)
 """
 import json

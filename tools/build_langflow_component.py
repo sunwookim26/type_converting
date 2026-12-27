@@ -3,17 +3,17 @@
 python tools/build_langflow_component.py          # 생성
 python tools/build_langflow_component.py --check  # 최신인지 확인
 
-ddlconv/core.py + langflow_component/component_template.py 를 합치고,
-원천 시스템(SOURCE_KEY/LABEL)과 클래스 이름을 채워 langflow_component/DDL_*.py 를 만든다.
+ddlconv/core.py + langflow_component/raw/component_template.py 를 합치고,
+원천 시스템(SOURCE_KEY/LABEL)과 클래스 이름을 채워 langflow_component/raw/DDL_*.py 를 만든다.
 """
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = os.path.join(ROOT, "ddlconv", "core.py")
-TEMPLATE = os.path.join(ROOT, "langflow_component", "component_template.py")
+TEMPLATE = os.path.join(ROOT, "langflow_component", "raw", "component_template.py")
 CHECKER = os.path.join(ROOT, "ddlconv", "checker.py")
-CHECKER_TEMPLATE = os.path.join(ROOT, "langflow_component", "checker_template.py")
+CHECKER_TEMPLATE = os.path.join(ROOT, "langflow_component", "raw", "checker_template.py")
 CHECKER_FILE = "DDL_Checker.py"
 CHECKER_HEADER = '''"""Iceberg DDL 점검  (Langflow 커스텀 컴포넌트, 자동 생성 파일)
 
@@ -21,11 +21,11 @@ CHECKER_HEADER = '''"""Iceberg DDL 점검  (Langflow 커스텀 컴포넌트, 자
 연결  : 변환 컴포넌트(DDL_*.py)의 'Iceberg DDL' 출력 → 이 컴포넌트의 'Iceberg DDL' 입력
 출력  : 점검 결과(텍스트), 점검 표(표), DDL(텍스트, 옵션에 따라 오류 테이블 제외)
 
-수정은 ddlconv/checker.py, langflow_component/checker_template.py 에서 하고
+수정은 ddlconv/checker.py, langflow_component/raw/checker_template.py 에서 하고
 `python tools/build_langflow_component.py` 로 다시 생성한다.
 """
 '''
-OUT_DIR = os.path.join(ROOT, "langflow_component")
+OUT_DIR = os.path.join(ROOT, "langflow_component", "raw")
 
 BEGIN = "# --- BEGIN DEV IMPORT ---"
 END = "# --- END DEV IMPORT ---"
@@ -52,7 +52,7 @@ HEADER = '''"""Iceberg DDL 생성기 · {label}  (Langflow 커스텀 컴포넌�
 입력  : 엑셀 파싱 결과 (헤더: Schema, Table, Column, Data Type, Max Length, Precision, Scale, PK(Y/N), Nullable(Y/N))
 출력  : 원천 DDL(텍스트), Iceberg DDL(텍스트), 매핑 리포트(표)
 
-수정은 ddlconv/core.py, langflow_component/component_template.py 에서 하고
+수정은 ddlconv/core.py, langflow_component/raw/component_template.py 에서 하고
 `python tools/build_langflow_component.py` 로 다시 생성한다.
 """
 '''
