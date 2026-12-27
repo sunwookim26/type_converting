@@ -160,7 +160,6 @@ NOT_PRESTO = {
     "float": "real 또는 double", "float4": "real", "float8": "double", "number": "decimal(p,s)",
     "numeric": "decimal(p,s)", "money": "decimal(p,s)",
     "bool": "boolean", "bit": "boolean",
-    "datetime": "timestamp", "datetime2": "timestamp", "smalldatetime": "timestamp",
     "timestamptz": "timestamp with time zone", "timestamp_ntz": "timestamp", "timestamp_ltz": "timestamp with time zone",
     "blob": "varbinary", "bytea": "varbinary", "raw": "varbinary", "image": "varbinary",
     "json": "varchar", "xml": "varchar",
@@ -173,6 +172,7 @@ COMPLEX = ("array", "map", "row")
 STANDARD_TYPES = {"char": "varchar", "biginteger": "bigint", "binary": "varbinary"}
 # 표준 타입은 아니지만 바꿔서 만들기로 정한 것 → 자동 변환 + 경고 (표준화팀 확인용)
 NON_STANDARD_TYPES = {"nvarchar": ("varchar", ""),
+                      "datetime": ("timestamp", ""), "datetime2": ("timestamp", ""), "smalldatetime": ("timestamp", ""),
                       "duration": ("integer", ", 값이 정수인지와 단위(초/분/시간) 확인")}
 
 

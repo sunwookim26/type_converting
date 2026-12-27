@@ -101,5 +101,5 @@ WITH (
 | 매핑정의 시트에 없는 컬럼 | COMMENT 없음. `01_Bronze_ExcelReader` 의 **읽기 결과** 에 이름 표시 |
 
 - 시스템 컬럼 4개(`btch_id`, `base_dt`, `ld_dtm`, `src_sys_cd`)와 `base_dt` 파티션은 자동으로 들어갑니다.
-- 표준 타입은 Presto Iceberg 타입으로 바꿉니다 (예: `biginteger` → `bigint`).
+- 표준 타입은 Presto Iceberg 타입으로 바꿉니다 (예: `biginteger` → `bigint`). `DATETIME` 은 `timestamp`, `nvarchar` 는 `varchar` 로 바꿉니다.
 - 시트별 열 구성, 타입 변환표, DDL 을 만들기 전에 검증만 하는 방법은 [bronze/README.md](langflow_component/bronze/README.md) 에 있습니다.

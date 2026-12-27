@@ -55,7 +55,7 @@ class TypeTest(unittest.TestCase):
     def test_not_presto_or_iceberg(self):
         for raw, hint in [("string", "varchar"), 
                           ("smallint", "integer"), ("tinyint", "integer"), ("float", "real"), ("number", "decimal"),
-                          ("numeric(10,2)", "decimal"), ("datetime", "timestamp"), ("bool", "boolean"),
+                          ("numeric(10,2)", "decimal"), ("bool", "boolean"),
                           ("timestamptz", "timestamp with time zone"), ("blob", "varbinary"), ("json", "varchar")]:
             self.bad(raw, contains=hint)
         self.bad("interval day to second")
@@ -431,11 +431,12 @@ class StandardTypeTest(unittest.TestCase):
         self.assertIsNone(validate_type("biginteger(20)")[0])
 
     def test_non_standard_still_error(self):
-        for raw in ("nvarchar2", "datetime", "smallint", "number"):
+        for raw in ("nvarchar2", "smallint", "number"):
             self.assertIsNone(validate_type(raw)[0], raw)
 
     def test_non_standard_converted_with_warning(self):
-        for raw, to in (("nvarchar", "varchar"), ("NVARCHAR(100)", "varchar"), ("Duration", "integer")):
+        for raw, to in (("nvarchar", "varchar"), ("NVARCHAR(100)", "varchar"), ("Duration", "integer"),
+                        ("DATETIME", "timestamp"), (" datetime(6) ", "timestamp"), ("DateTime2", "timestamp"), ("smalldatetime", "timestamp")):
             t, msgs = validate_type(raw)
             self.assertEqual((t, [m[0] for m in msgs]), (to, [WARN]), raw)
         r = rows(["bronze", "t", "nm", 1, "N", "N", "Y", "nvarchar", 100, None, None],

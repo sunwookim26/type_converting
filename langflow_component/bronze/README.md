@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 
 | 구분 | 내용 |
 |---|---|
-| 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `datetime` → timestamp, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
+| 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
 | decimal | Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자 (한글 스키마는 경고), 숫자로 시작, Presto 예약어(`order`, `select`, `table` …) |
@@ -234,7 +234,8 @@ tests/test_bronze.py                             python -m unittest tests.test_b
 | `timestamp` | `timestamp` | ✔ | |
 | `time` | `time` | ✔ | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |
 | `nvarchar` | `varchar` | | 경고. varchar 가 유니코드(UTF-8)를 그대로 저장 |
+| `DATETIME` (`datetime2`, `smalldatetime` 포함) | `timestamp` | | 경고. 괄호가 있어도(`DATETIME(6)`) 같음 |
 | `Duration` | `integer` | | 경고. 값이 정수인지, 단위(초/분/시간)가 무엇인지 확인 필요 |
 
 - 이름이 바뀌는 표준 타입(`char`, `biginteger`, `binary`)은 검증 결과의 **참고** 에만 나옵니다 (CSV 에는 안 들어감).
-- 표준이 아닌 `nvarchar`, `Duration` 은 DDL 은 만들어지고 **경고** 로 남아 CSV 에도 나옵니다.
+- 표준이 아닌 `nvarchar`, `DATETIME`, `Duration` 은 DDL 은 만들어지고 **경고** 로 남아 CSV 에도 나옵니다.
