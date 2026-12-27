@@ -224,7 +224,17 @@ def to_int(v):
     raise ValueError(v)
 
 
-def validate_type(raw, precision=None, scale=None, length=None):
+def no_decimal_precision(raw, precision):
+    """자릿수를 알 수 없는 decimal → 이유, 아니면 None. Length 로 대신하지 않는다."""
+    if not re.fullmatch(r"decimal\s*(\(\s*\))?", text(raw).lower()):         # decimal(18,2) 처럼 타입에 적혀 있으면 됨
+        return None
+    try:
+        return None if to_int(precision) else "decimal 정밀도 없음"            # 빈칸 또는 0
+    except ValueError:
+        return f"decimal 정밀도가 숫자가 아님 ({text(precision)})"
+
+
+def validate_type(raw, precision=None, scale=None):
     """→ (DDL 에 쓸 타입 또는 None, [(수준, 메시지)])"""
     msgs = []
     t = re.sub(r"\s+", " ", text(raw)).lower()
@@ -316,14 +326,6 @@ def validate_type(raw, precision=None, scale=None, length=None):
         ignore_ps()
         return "time", msgs + [(INFO, "time: Presto 버전에 따라 Iceberg 미지원일 수 있음")]
     if base == "decimal":
-        if not arg_list and p_col is None:
-            try:
-                ln = to_int(length)
-            except ValueError:
-                ln = None
-            if ln is not None:
-                msgs.append((WARN, f"decimal 인데 Precision 이 비어 있음 → Length {ln} 을 Precision 으로 사용"))
-                p_col = ln
         return _validate_decimal(raw, arg_list, p_col, s_col, msgs)
     return None, msgs + [(ERROR, f"'{raw}': Presto Iceberg 에서 쓸 수 없는 타입")]
 
@@ -541,8 +543,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
     if "precision" not in hm:
         res.add(INFO, None, "", "", "", "Precision 열이 없음 → decimal 은 decimal(p,s) 로 적어야 함")
     if "length" in hm:
-        res.add(INFO, None, "", "", "", "Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). "
-                                        "decimal 의 Precision 이 비어 있을 때만 Precision 으로 사용")
+        res.add(INFO, None, "", "", "", "Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음)")
     if "fk" in hm:
         res.add(INFO, None, "", "", "", "FK_YN 은 DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 미지원)")
 
@@ -567,7 +568,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
             res.no_column.setdefault((schema.lower(), table.lower()), []).append((row_no, schema, table))
             continue
         prec, sc, ln = get(r, "precision"), get(r, "scale"), get(r, "length")
-        dtype, tmsgs = validate_type(raw_type, prec, sc, ln)
+        dtype, tmsgs = validate_type(raw_type, prec, sc)
         p_out = s_out = None
         if dtype and dtype.startswith("decimal("):
             p_out, s_out = (int(x) for x in dtype[8:-1].split(","))
@@ -581,10 +582,12 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
             missing.append(f"속성순번이 숫자가 아님 ({text(sort_raw)})")
         if not raw_type:
             missing.append("데이터 타입 없음")
-        elif raw_type.lower() == "decimal" and is_blank(prec) and is_blank(ln):
-            missing.append("정밀도 없음")
-        if missing:
+        no_prec = no_decimal_precision(raw_type, prec)
+        if missing or no_prec:
             tmsgs = [m for m in tmsgs if m[0] != ERROR] + [(WARN, f"{x} → 컬럼 제외") for x in missing]
+        if no_prec:                                             # 오류로 남기되 테이블은 살리고 그 컬럼만 뺀다
+            tmsgs.append((ERROR, f"{no_prec} → 컬럼 제외"))
+            missing.append(no_prec)
         nul = _nullable(get(r, "nullable"))
         if nul == "bad":
             tmsgs = tmsgs + [(WARN, f"Nullable '{text(get(r, 'nullable'))}' 을 알 수 없음 (Y/N) → NULL 허용으로 봄")]
@@ -801,7 +804,8 @@ def render_table(cols, opt, notes=(), dropped_pks=()):
 
 def _first_error(v, disp):
     """제외 사유에 붙일 첫 오류: ' (컬럼: 내용)'. 더 있으면 '외 N건'"""
-    errs = [i for i in v.issues if i.level == ERROR and i.table == disp and i.row_no is not None]
+    dropped = {c.row_no for c in v.columns if c.missing}         # 그 컬럼만 빠지는 것은 테이블을 뺀 이유가 아님
+    errs = [i for i in v.issues if i.level == ERROR and i.table == disp and i.row_no is not None and i.row_no not in dropped]
     if not errs:
         return ""
     i = errs[0]

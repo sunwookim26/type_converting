@@ -288,7 +288,8 @@ class ComponentTest(unittest.TestCase):
         import pandas as pd
         DataFrame = self.mods["langflow.schema"].DataFrame
         df = DataFrame(pd.DataFrame(LogicalDesignHeaderTest.R + rows(
-            ["bronze", "brz_cust", "grade", 1, "N", "N", "Y", "smallint", None, None, None], headers=NEW_H)))
+            ["bronze", "brz_cust", "grade", 1, "N", "N", "Y", "smallint", None, None, None],
+            ["bronze", "brz_order", "reg_dtm", 4, "N", "N", "Y", "datetime", None, None, None], headers=NEW_H)))
         issues = self.ns["Bronze_Validator.py"]["BronzeTypeValidator"](metadata=[df]).build_issues()
         path = os.path.join(ROOT, "langflow_component", "bronze", "Bronze_ValidationCSV.py")
         ns = {"__name__": "lf_csv"}
@@ -304,7 +305,7 @@ class ComponentTest(unittest.TestCase):
         self.assertEqual(got[1][:2], ["brz_cust", "grade"])
         self.assertIn("smallint", got[1][2])
         self.assertEqual(got[2], ["brz_cust", "", "정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸) → 테이블 제외"])
-        self.assertEqual(got[3][:2], ["brz_order", "order_amt"])
+        self.assertEqual(got[3][:2], ["brz_order", "reg_dtm"])
         self.assertTrue(got[3][2].startswith("[경고] "))
         self.assertEqual(len(got), 4)                                   # 참고 제외
 
@@ -359,7 +360,7 @@ class LogicalDesignHeaderTest(unittest.TestCase):
     """논리설계서 엑셀 헤더: Schema, Table, Column, Sort, PK_YN, FK_YN, Nullable, DataType, Length, Precision, Scale"""
 
     R = rows(
-        ["bronze", "brz_order", "order_amt", 3, "N", "N", "Y", "decimal", 18, None, 2],
+        ["bronze", "brz_order", "order_amt", 3, "N", "N", "Y", "decimal", None, 18, 2],
         ["bronze", "brz_order", "order_id", 1, "Y", "N", "N", "bigint", None, None, None],
         ["bronze", "brz_order", "cust_nm", 2, "N", "Y", "Y", "varchar", 100, None, None],
         headers=NEW_H)
@@ -374,9 +375,27 @@ class LogicalDesignHeaderTest(unittest.TestCase):
         self.assertIn("-- PK : order_id", sql)
         self.assertNotIn("NOT NULL", sql)                          # 기본은 Nullable 반영 안 함
 
-    def test_length_as_precision(self):
+    def test_decimal_without_precision(self):
+        """decimal 인데 Precision 이 없으면 Length 가 있어도 오류, 그 컬럼만 제외"""
+        def d(no, name, typ, length=None, prec=None, scale=None):
+            return ["bronze", "t", name, no, "N", "N", "Y", typ, length, prec, scale]
+        r = rows(d(1, "id", "integer"), d(2, "a", "decimal"), d(3, "b", "DECIMAL", 18, None, 2), d(4, "c", "decimal", 18, 0, 0),
+                 d(5, "d", "decimal", 18, "-", 2), d(6, "e", "decimal()"), d(7, "ok1", "decimal", None, 18, 2),
+                 d(8, "ok2", "decimal(10,3)"), headers=NEW_H)
+        res = validate_rows(r)
+        self.assertEqual([(i.level, i.column, i.message) for i in res.issues if i.level != INFO],
+                         [(ERROR, c, "decimal 정밀도 없음 → 컬럼 제외") for c in "abc"]
+                         + [(ERROR, "d", "decimal 정밀도가 숫자가 아님 (-) → 컬럼 제외"), (ERROR, "e", "decimal 정밀도 없음 → 컬럼 제외")])
+        sql = build_ddl(r).sql()                                              # 테이블은 만들어짐
+        self.assertIn("-- PK : 없음\n-- a : decimal 정밀도 없음 (컬럼 제외)\n-- b : decimal 정밀도 없음 (컬럼 제외)\n"
+                      "-- c : decimal 정밀도 없음 (컬럼 제외)\n-- d : decimal 정밀도가 숫자가 아님 (-) (컬럼 제외)\n"
+                      "-- e : decimal 정밀도 없음 (컬럼 제외)\nCREATE TABLE IF NOT EXISTS bronze.t (\n    id integer,\n"
+                      "    ok1 decimal(18,2),\n    ok2 decimal(10,3)\n)", sql)
+        bad = build_ddl(r + rows(d(9, "z", "smallint"), headers=NEW_H))       # 테이블을 뺀 이유는 z
+        self.assertEqual(bad.skipped, [("bronze.t", "오류 있음 (z: 'smallint': Presto Iceberg 타입이 아님 → integer)")])
+
+    def test_length_and_fk_are_info(self):
         res = validate_rows(self.R)
-        self.assertTrue(any(i.level == WARN and "Length 18 을 Precision" in i.message for i in res.issues))
         self.assertTrue(any(i.level == INFO and "Length 는 DDL 에 쓰지 않음" in i.message for i in res.issues))
         self.assertTrue(any(i.level == INFO and "FK_YN" in i.message for i in res.issues))
 
@@ -586,7 +605,7 @@ class ExcelReaderTest(unittest.TestCase):
             "-- key2 : 속성순번 없음 (컬럼 제외)",
             "-- no_type : 데이터 타입 없음 (컬럼 제외)",
             "-- both : 속성순번 없음, 데이터 타입 없음 (컬럼 제외)",
-            "-- amt : 정밀도 없음 (컬럼 제외)",
+            "-- amt : decimal 정밀도 없음 (컬럼 제외)",
             "-- bad_no : 속성순번이 숫자가 아님 (a) (컬럼 제외)",
             "-- 엑셀 7행 : 칼럼명(영문) 없음 (컬럼 제외)", ""]))
         self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
@@ -655,7 +674,7 @@ class ExcelReaderTest(unittest.TestCase):
             self.assertEqual(got.split("\n"), [
                 "DDL 제외 목록: 컬럼 5개 / 테이블 4개", "",
                 "[컬럼 제외] 5개  (테이블명 - 컬럼명 : 이유)",
-                "t_a - rmk : 속성순번 없음", "t_a - both : 속성순번 없음, 데이터 타입 없음", "t_a - amt : 정밀도 없음",
+                "t_a - rmk : 속성순번 없음", "t_a - both : 속성순번 없음, 데이터 타입 없음", "t_a - amt : decimal 정밀도 없음",
                 "t_a - 엑셀 6행 : 칼럼명(영문) 없음", "t_b - stat : 데이터 타입 없음", "",
                 "[테이블 제외] 4개  (테이블명 : 이유)",
                 "pur_po : 스키마명 없음", "loc_rltn : 맵핑된 스키마명 없음",

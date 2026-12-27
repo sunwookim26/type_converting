@@ -42,7 +42,7 @@
 | G | PK 여부 | DDL 위 주석 |
 | I | NULL 허용 | `NOT NULL` (옵션을 켤 때만) |
 | J | 데이터 타입 | 표준 타입 → Presto Iceberg 타입 |
-| K, L, M | 길이, 정밀도, 스케일 | decimal 자릿수 (길이는 정밀도가 비었을 때만) |
+| L, M | 정밀도, 스케일 | decimal 자릿수. K열 길이는 DDL 에 쓰지 않음 |
 
 **테이블정의** (A~E열)
 
@@ -70,7 +70,7 @@
 **공통**
 
 - 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 을 만들지 않습니다. SQL 맨 위 주석과 **읽기 결과** 출력에 이름이 나옵니다.
-- **속성순번, 데이터 타입, 칼럼명(영문)** 이 비었거나 decimal 인데 정밀도가 빈 컬럼은 그 컬럼만 빼고 DDL 을 만듭니다. PK 여부, NULL 허용, 길이, 스케일은 비어 있어도 됩니다.
+- **속성순번, 데이터 타입, 칼럼명(영문)** 이 비었거나 decimal 인데 정밀도가 없는 컬럼은 (길이가 있어도) 그 컬럼만 빼고 DDL 을 만듭니다. PK 여부, NULL 허용, 길이, 스케일은 비어 있어도 됩니다.
 - 시트나 헤더가 없거나 파일을 열 수 없으면(문서 보안, 암호, `.xls`) 오류가 나고 멈춥니다.
 - 시트 이름이 다르면 고급 옵션에서 바꿉니다.
 
@@ -102,8 +102,9 @@ CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order (
 | 테이블 | 컬럼 | 오류사유 |
 |---|---|---|
 | brz_cust | grade | 'smallint': Presto Iceberg 타입이 아님 → integer |
-| brz_cust | | 정상 컬럼이 하나도 없음 → 테이블 제외 |
-| brz_order | order_amt | [경고] decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용 |
+| brz_cust | | 정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸) → 테이블 제외 |
+| brz_order | order_amt | decimal 정밀도 없음 → 컬럼 제외 |
+| brz_order | reg_dtm | [경고] 표준 타입 아님: datetime → timestamp 로 변환 |
 
 - 오류 먼저, 그다음 경고 (`[경고]` 를 앞에 붙임). 참고는 넣지 않습니다.
 - 테이블명에는 스키마를 붙이지 않습니다. 테이블 전체 문제는 컬럼이 빈칸입니다.
@@ -144,7 +145,7 @@ loc_rltn : 맵핑된 스키마명 없음
 | `FK_YN` | | DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 없음). 읽기만 함 |
 | `Nullable` | | `Y`/`N`. 기본은 DDL 에 반영 안 함. 옵션을 켜면 `N` → `NOT NULL` |
 | `DataType` | ✔ | Presto 타입 (`varchar`, `bigint`, `decimal`, `timestamp` …) |
-| `Length` | | DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). decimal 의 Precision 이 비어 있을 때만 Precision 으로 사용 (경고) |
+| `Length` | | DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). decimal 의 자릿수로도 쓰지 않음 |
 | `Precision`, `Scale` | | decimal 자릿수. `decimal(18,2)` 처럼 DataType 에 적어도 됨 |
 
 한글 헤더(테이블명, 컬럼명, 데이터타입, 순번, 길이, Null여부 …)도 인식합니다. 다른 이름이면 고급 옵션 **헤더 매핑(JSON)**: `{"table": "TBL_NM", "column": "COL_NM", "type": "TYPE", "sort": "SEQ"}`
@@ -157,7 +158,7 @@ loc_rltn : 맵핑된 스키마명 없음
 |---|---|
 | 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
-| decimal | Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
+| decimal | **Precision 이 없음(빈칸, 0, 숫자가 아님) → 그 컬럼만 제외.** Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자, 숫자로 시작 (스키마명은 경고), Presto 예약어(`order`, `select`, `table` …) |
 | 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 |
 | 누락 | Schema/Table 빈칸, 필수 헤더 없음 |
@@ -169,10 +170,9 @@ loc_rltn : 맵핑된 스키마명 없음
 | `varchar(20)` | `varchar` (Iceberg 문자열은 길이 없음) |
 | `timestamp(6)` | `timestamp` (마이크로초 고정) |
 | 대문자 이름 `Order_Dt` | `order_dt` |
-| decimal 인데 Precision 빈칸, Length 있음 | Length 를 Precision 으로 사용 |
 | `decimal(10,2)` 인데 Precision/Scale 열은 12,2 | DataType 값 `decimal(10,2)` |
 | 스키마에 한글·공백·특수문자, 숫자로 시작, 예약어 | 따옴표로 감싸 그대로 생성하고 DDL 위에 `-- ***스키마명 ... 필요!!` |
-| Sort(속성순번)·DataType·Column 빈칸, decimal 인데 Precision 과 Length 빈칸, Sort 가 숫자가 아님 | 그 컬럼만 빼고 생성, DDL 위 주석에 적음 |
+| Sort(속성순번)·DataType·Column 빈칸, Sort 가 숫자가 아님 | 그 컬럼만 빼고 생성, DDL 위 주석에 적음 |
 | Sort 값 중복 | 같은 값끼리는 엑셀 행 순서 |
 | Nullable 이 Y/N 이 아님 | NULL 허용으로 봄 |
 | PK 인데 Nullable = Y, PK 가 real/double | 그대로 생성 |
@@ -199,22 +199,27 @@ loc_rltn : 맵핑된 스키마명 없음
 행 번호와 입력값은 **문제 목록** 표에 있습니다.
 
 ```
-❌ 테이블 2개 / 컬럼 4개 검증 · 오류 2 · 경고 1 · 참고 2 · 오류 있는 테이블 1개
+❌ 테이블 2개 / 컬럼 6개 검증 · 오류 3 · 경고 1 · 참고 2 · 오류 있는 테이블 1개
 
-[오류] 2건
+[오류] 3건
+- brz_order - tax_amt : decimal 정밀도 없음 → 컬럼 제외
 - brz_cust - grade : 'smallint': Presto Iceberg 타입이 아님 → integer
-- brz_cust : 정상 컬럼이 하나도 없음 → 테이블 제외
+- brz_cust : 정상 컬럼이 하나도 없음 (모든 컬럼이 오류이거나 빈칸) → 테이블 제외
 
 [경고] 1건
-- brz_order - order_amt : decimal 인데 Precision 이 비어 있음 → Length 18 을 Precision 으로 사용
+- brz_order - reg_dtm : 표준 타입 아님: datetime → timestamp 로 변환
 
 [참고] 2건
-- Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음). decimal 의 Precision 이 비어 있을 때만 Precision 으로 사용
+- Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음)
 - FK_YN 은 DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 미지원)
 ```
 
 ```sql
+-- ===== DDL 을 만들지 않은 테이블 1개 =====
+-- brz_cust : 만들 수 있는 컬럼이 없음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)
+
 -- PK : order_id
+-- tax_amt : decimal 정밀도 없음 (컬럼 제외)
 CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
     btch_id varchar,
     base_dt date,
@@ -222,7 +227,8 @@ CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
     src_sys_cd varchar,
     order_id bigint,
     cust_nm varchar,
-    order_amt decimal(18,2)
+    order_amt decimal(18,2),
+    reg_dtm timestamp
 )
 WITH (
     format = 'PARQUET',
@@ -252,7 +258,7 @@ tests/test_bronze.py                             python -m unittest tests.test_b
 | `date` | `date` | ✔ | |
 | `integer` | `integer` | ✔ | |
 | `biginteger` | `bigint` | ✔ | |
-| `decimal` | `decimal(p,s)` | ✔ | p 는 정수+소수 전체 자릿수 (최대 38). Precision 이 비면 Length 를 사용 (경고), 둘 다 없으면 오류 |
+| `decimal` | `decimal(p,s)` | ✔ | p 는 정수+소수 전체 자릿수 (최대 38). Precision 이 없으면 오류로 보고 그 컬럼을 뺌 |
 | `binary` | `varbinary` | ✔ | Iceberg 의 binary 를 Presto 에서는 varbinary 로 적음 |
 | `timestamp` | `timestamp` | ✔ | |
 | `time` | `time` | ✔ | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |
