@@ -17,7 +17,7 @@ from langflow.schema.message import Message
 # ===================================================================================
 # bronzeddl excel: Bronze 설계 엑셀 템플릿(시트 여러 개) → DDL 컴포넌트가 읽는 행(dict) 목록 하나
 #
-# - 모든 시트: 1행 = 헤더, 2행부터 데이터, 병합된 칸 없음
+# - 모든 시트: 1행 = 헤더, 2행부터 데이터. 세로로 병합된 칸은 병합된 모든 행에 같은 값이 있는 것으로 읽는다
 # - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결)
 # - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '원천없음-{변환 설명}'
 # ===================================================================================
@@ -70,11 +70,23 @@ def _open(path):
                          f"일반 .xlsx 로 다시 저장해서 올려 주세요. ({type(e).__name__})") from e
 
 
+def _merged_values(ws):
+    """세로로 병합된 칸 → {(행, 열 번호 0부터): 첫 칸의 값}. 엑셀은 병합하면 첫 칸에만 값을 남긴다."""
+    out = {}
+    for rng in ws.merged_cells.ranges:
+        if rng.min_row >= 2 and rng.max_row > rng.min_row:           # 헤더(1행)와 가로 병합은 그대로 둠
+            value = ws.cell(rng.min_row, rng.min_col).value
+            for row in range(rng.min_row + 1, rng.max_row + 1):
+                out[(row, rng.min_col - 1)] = value
+    return out
+
+
 def _sheet_rows(wb, sheet, fields, last, notes=None):
     """시트 → [{출력 헤더: 값}] (2행부터, 끝의 빈 행은 버림). 열 위치로 읽은 헤더는 notes 에 남긴다."""
     name = next((n for n in wb.sheetnames if _key(n) == _key(sheet)), None)
     if name is None:
         raise ValueError(f"'{sheet}' 시트가 없습니다. 이 엑셀의 시트: {', '.join(wb.sheetnames)}")
+    merged = _merged_values(wb[name])
     it = wb[name].iter_rows(min_row=1, max_col=last, values_only=True)
     header = list(next(it, ()))
     pos = {}
@@ -97,7 +109,7 @@ def _sheet_rows(wb, sheet, fields, last, notes=None):
     if missing:
         got = ", ".join(_cell(h).replace("\n", " ") or "(빈칸)" for h in header) or "(없음)"
         raise ValueError(f"'{sheet}' 시트 1행에 헤더가 없습니다: {', '.join(missing)} / 읽은 1행: {got}")
-    rows = [{f: _cell(r[i]) for f, i in index.items()} for r in it]
+    rows = [{f: _cell(merged.get((no, i), r[i])) for f, i in index.items()} for no, r in enumerate(it, 2)]
     while rows and not any(rows[-1].values()):
         rows.pop()
     return rows

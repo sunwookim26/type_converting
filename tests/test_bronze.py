@@ -592,6 +592,26 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
 
+    def test_merged_and_centered_cells(self):
+        """'병합하고 가운데 맞춤' 한 칸은 병합된 모든 행에 같은 값"""
+        import openpyxl
+        from openpyxl.styles import Alignment
+        cols = [["", t, n, "", c, "", "N", "N", "Y", "date", None, None, None]
+                for t in ("t_a", "t_b", "t_c") for n, c in ((1, "x"), (2, "y"))]
+        path = self.book(cols, [["영업", "", "", "t_a", ""], [None, "", "", "t_b", ""], [None, "", "", "t_c", ""]])
+        wb = openpyxl.load_workbook(path)
+        t, c = wb["테이블정의"], wb["칼럼정의"]
+        t.merge_cells("A2:A3")                                                  # t_a, t_b 만 병합. t_c 는 빈칸
+        t["A2"].alignment = Alignment(horizontal="center", vertical="center")
+        for r in (2, 4, 6):
+            c.merge_cells(f"B{r}:B{r + 1}")
+        wb.save(path)
+        sql, _ = self.ddl(path)
+        self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 1개 =====\n-- t_c : 스키마명 없음\n\n"), sql)
+        for name in ("t_a", "t_b"):
+            self.assertIn(f'my_catalog."영업".{name} (\n    btch_id varchar,\n    base_dt date,\n    ld_dtm timestamp,\n'
+                          "    src_sys_cd varchar,\n    x date,\n    y date\n)", sql)
+
     def test_exception_list(self):
         """99_check_column_exception: DDL 주석 → 제외 목록 텍스트"""
         def col(table, no, name, typ, prec=None):
