@@ -4,6 +4,7 @@
 # - 모든 시트: 1행 = 헤더, 2행부터 데이터. 세로로 병합된 칸은 병합된 모든 행에 같은 값이 있는 것으로 읽는다
 # - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결).
 #   주제영역(대)는 아래 SUBJECT_SCHEMA 의 한글과 완전히 같아야 하고, 옆의 영문이 스키마가 된다
+# - '칼럼정의' A열의 테이블명(한글)은 테이블 COMMENT 의 PK 앞에 들어간다. 없어도 DDL 은 만든다
 # - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '원천없음-{변환 설명}'
 # ===================================================================================
 import os
@@ -15,6 +16,8 @@ COLUMN_SHEET, TABLE_SHEET, MAPPING_SHEET = "칼럼정의", "테이블정의", "�
 COLUMN_FIELDS = [("Table", "테이블명(영문)"), ("Column", "칼럼명(영문)"), ("Sort", "속성순번"), ("PK_YN", "PK 여부"),
                  ("Nullable", "NULL 허용"), ("DataType", "데이터 타입"), ("Length", "길이"),
                  ("Precision", "정밀도"), ("Scale", "스케일")]
+TABLE_KO = "테이블한글명"               # 테이블명(한글). 헤더나 값이 없어도 오류로 보지 않음
+COLUMN_OPTIONAL = [(TABLE_KO, "테이블명(한글)")]
 COLUMN_LAST = 13                      # A~M. N열부터는 읽지 않음
 TABLE_FIELDS = [("Schema", "주제영역(대)"), ("Table", "테이블명(영문)")]
 TABLE_LAST = 5                        # A~E
@@ -36,7 +39,7 @@ SUBJECT_SCHEMA = {
 }
 # 스키마를 정할 수 없는 이유 (DDL 맨 위 주석에 그대로 나감)
 BLANK_SCHEMA, UNMAPPED_SCHEMA, UNKNOWN_SUBJECT = "스키마명 없음", "맵핑된 스키마명 없음", "존재하지 않는 주제영역"
-OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment", "스키마 비고"]
+OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment", TABLE_KO, "스키마 비고"]
 
 
 def _key(s):
@@ -76,8 +79,9 @@ def _merged_values(ws):
     return out
 
 
-def _sheet_rows(wb, sheet, fields, last, notes=None):
-    """시트 → [{출력 헤더: 값}] (2행부터, 끝의 빈 행은 버림). 열 위치로 읽은 헤더는 notes 에 남긴다."""
+def _sheet_rows(wb, sheet, fields, last, notes=None, optional=()):
+    """시트 → [{출력 헤더: 값}] (2행부터, 끝의 빈 행은 버림). 열 위치로 읽은 헤더는 notes 에 남긴다.
+    optional 은 없어도 되는 열. 다른 칸이 모두 빈 행에서는 빈 값으로 둔다."""
     name = next((n for n in wb.sheetnames if _key(n) == _key(sheet)), None)
     if name is None:
         raise ValueError(f"'{sheet}' 시트가 없습니다. 이 엑셀의 시트: {', '.join(wb.sheetnames)}")
@@ -104,7 +108,13 @@ def _sheet_rows(wb, sheet, fields, last, notes=None):
     if missing:
         got = ", ".join(_cell(h).replace("\n", " ") or "(빈칸)" for h in header) or "(없음)"
         raise ValueError(f"'{sheet}' 시트 1행에 헤더가 없습니다: {', '.join(missing)} / 읽은 1행: {got}")
-    rows = [{f: _cell(merged.get((no, i), r[i])) for f, i in index.items()} for no, r in enumerate(it, 2)]
+    extra = {f: pos.get(_key(h)) for f, h in optional}
+    rows = []
+    for no, r in enumerate(it, 2):
+        row = {f: _cell(merged.get((no, i), r[i])) for f, i in index.items()}
+        used = any(row.values())
+        row.update({f: _cell(merged.get((no, i), r[i])) if used and i is not None else "" for f, i in extra.items()})
+        rows.append(row)
     while rows and not any(rows[-1].values()):
         rows.pop()
     return rows
@@ -154,7 +164,7 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
     wb = _open(path)
     notes = []
     try:
-        cols = _sheet_rows(wb, column_sheet or COLUMN_SHEET, COLUMN_FIELDS, COLUMN_LAST)
+        cols = _sheet_rows(wb, column_sheet or COLUMN_SHEET, COLUMN_FIELDS, COLUMN_LAST, optional=COLUMN_OPTIONAL)
         tables = _sheet_rows(wb, table_sheet or TABLE_SHEET, TABLE_FIELDS, TABLE_LAST)
         mapping = _sheet_rows(wb, mapping_sheet or MAPPING_SHEET, MAPPING_FIELDS, MAPPING_LAST, notes)
     finally:
@@ -170,6 +180,12 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             found = subjects.setdefault(k, [])
             if t["Schema"] and t["Schema"] not in found:
                 found.append(t["Schema"])
+
+    ko_names = {}                                                   # 테이블(소문자) → 테이블명(한글). 첫 행에만 적었어도 모든 행에 채움
+    for c in cols:
+        c[TABLE_KO] = " ".join(c[TABLE_KO].split())
+        if c["Table"] and c[TABLE_KO]:
+            ko_names.setdefault(c["Table"].lower(), c[TABLE_KO])
 
     comments, mapped, no_src_table, no_desc = _comments(mapping)
     rows, used, defined, no_mapping = [], {}, set(), []
@@ -190,6 +206,7 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
         if not k:
             row["스키마 비고"] = ""
         row.update(c)
+        row[TABLE_KO] = c[TABLE_KO] or ko_names.get(k, "")
         ck = (k, c["Column"].lower())
         row["Comment"] = comments.get(ck, "")
         if k and c["Column"]:
@@ -229,8 +246,11 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             lines.append(f"- 원천칼럼만 있고 원천테이블이 비어 있음 {_names(no_src_table)}")
         if no_desc:
             lines.append(f"- 원천칼럼도 변환 설명도 비어 있음 {_names(no_desc)}")
-    if only_def or only_mapping or notes:
+    no_ko = [n for k, n in used.items() if k not in ko_names]
+    if only_def or only_mapping or notes or no_ko:
         lines += ["", "[참고]"] + [f"- {n}" for n in notes]
+        if no_ko:
+            lines.append(f"- 테이블명(한글)이 없어 테이블 COMMENT 에 PK 만 들어감 {_names(no_ko)}")
         if only_def:
             lines.append(f"- 테이블정의에만 있고 칼럼정의에 컬럼이 없음 {_names(only_def)}")
         if only_mapping:

@@ -68,7 +68,7 @@ Custom Component (02_Bronze_DDL)  →  Custom Component (99_check_column_excepti
 
 | 시트 | 쓰는 곳 |
 |---|---|
-| 칼럼정의 | 테이블명, 컬럼명, 순서, 타입, 자릿수, PK |
+| 칼럼정의 | 테이블명(한글·영문), 컬럼명, 순서, 타입, 자릿수, PK |
 | 테이블정의 | 주제영역(대) → 스키마 (아래 표) |
 | 매핑정의 | 원천테이블, 원천칼럼, 변환 설명 → COMMENT |
 
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS my_catalog.sld.ord_mst (
     ord_id bigint COMMENT 'TB_ORD.ORD_NO',
     load_dtm timestamp COMMENT '원천없음-적재 시각 입력'
 )
-COMMENT 'PK : ord_id'
+COMMENT '주문 마스터 / PK : ord_id'
 WITH (
     format = 'PARQUET',
     partitioning = ARRAY['base_dt']
@@ -122,7 +122,7 @@ WITH (
 | 속성순번, 데이터 타입, 칼럼명(영문)이 빈칸 | 그 컬럼만 빼고 DDL 위에 이유 표시. 속성순번은 `001` 처럼 적어도 됨 |
 | decimal 인데 정밀도가 없음 (길이가 있어도) | 그 컬럼만 빼고 DDL 위에 `decimal 정밀도 없음` 표시. 검증에서는 오류 |
 | 타입이나 이름이 잘못됨 (예: `smallint`) | 테이블을 만들지 않고 맨 위에 이유 표시. `02_Bronze_DDL` 의 "오류 있는 테이블은 제외" 를 끄면 그 컬럼만 뺌 |
-| PK | 테이블 COMMENT 에 `PK : 컬럼1, 컬럼2`. PK 가 없으면 `PK : 없음`, PK 컬럼이 빠졌으면 `key2(제외됨)` |
+| 테이블명(한글), PK | 테이블 COMMENT 에 `한글명 / PK : 컬럼1, 컬럼2`. 한글명이 없으면 `PK : ...` 만, PK 가 없으면 `PK : 없음`, PK 컬럼이 빠졌으면 `key2(제외됨)` |
 | 원천칼럼이 빈칸 | COMMENT 에 `원천없음-{변환 설명}` |
 | 매핑정의 시트에 없는 컬럼 | COMMENT 없음. `01_Bronze_ExcelReader` 의 **읽기 결과** 에 이름 표시 |
 

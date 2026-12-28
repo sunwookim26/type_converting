@@ -786,7 +786,7 @@ def render_table(cols, opt, notes=(), dropped_pks=()):
         body.append(line)
     lines.append(",\n".join(body))
     lines.append(")")
-    # Iceberg/Presto 는 PK 제약이 없어 테이블 COMMENT 에 적는다. 테이블 설명이 있으면 그 뒤에 붙인다
+    # Iceberg/Presto 는 PK 제약이 없어 테이블 COMMENT 에 적는다. 테이블 한글명이 있으면 그 뒤에 붙인다
     pks = [c.column.lower() for c in cols if c.pk] + [f"{n}(제외됨)" for n in dropped_pks]
     tc = next((c.table_comment for c in cols if c.table_comment), "")
     lines.append("COMMENT " + sql_str(f"{tc + ' / ' if tc else ''}PK : {', '.join(pks) or '없음'}"))

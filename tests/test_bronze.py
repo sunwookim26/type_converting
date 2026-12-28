@@ -534,10 +534,31 @@ class ExcelReaderTest(unittest.TestCase):
         sql, r = self.ddl(self.book())
         self.assertTrue(sql.startswith('CREATE TABLE IF NOT EXISTS my_catalog.sld.brz_order ('), sql)
         self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '원천없음-그대로',\n"                 # 속성순번 순서, R열 빈칸
-                      "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)\nCOMMENT 'PK : order_id'\nWITH (", sql)
+                      "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)\nCOMMENT '주문 / PK : order_id'\nWITH (", sql)
+        self.assertIn("\n)\nCOMMENT '고객 / PK : 없음'\nWITH (", sql)
         self.assertIn("cust_nm varchar COMMENT 'TB_CUST.FIRST_NM, LAST_NM'", sql)                          # 여러 줄 칸
         self.assertIn("\n\nCREATE TABLE IF NOT EXISTS my_catalog.mst.brz_cust (", sql)            # 앞뒤 공백은 무시
         self.assertIn("테이블 2개 / 컬럼 3개", r.build_report().text)
+
+    def test_table_korean_name(self):
+        """칼럼정의 A열 테이블명(한글) → 테이블 COMMENT 의 PK 앞. 첫 행에만 있거나 없어도 됨"""
+        def col(ko, table, no, name, typ="date", pk="N"):
+            return [ko, table, no, "", name, "", pk, None, None, typ, None, None, None]
+        cols = [col("주문\n마스터's", "t_a", None, "x"), col(None, "T_A", 1, "id", pk="Y"),       # 첫 행의 컬럼이 빠져도 이름은 남음
+                col(None, "t_b", 1, "id"), col("이름 1", "t_c", 1, "id"), col("이름 2", "t_c", 2, "nm"),
+                col("뒤에 남은 이름", None, None, None, None, None)]                                        # 이름만 있는 행은 빈 행으로 봄
+        tabs = [["공통 마스터", "", "", t, ""] for t in ("t_a", "t_b", "t_c")]
+        path = self.book(cols, tabs)
+        sql, r = self.ddl(path)
+        for t, want in (("t_a", "주문 마스터''s / PK : id"), ("t_b", "PK : 없음"), ("t_c", "이름 1 / PK : 없음")):
+            self.assertRegex(sql, rf"(?s)mst\.{t} \([^;]*?\n\)\nCOMMENT '{want}'\nWITH")
+        self.assertNotIn("테이블명(영문)이 없어", sql)
+        self.assertIn("PK 만 들어감 1개: t_b", r.build_report().text)
+        v = self.comp("Bronze_Validator.py", "BronzeTypeValidator", metadata=[r.build_design()]).build_issues()
+        self.assertEqual([x["내용"] for x in v.to_dict(orient="records") if "한글명" in x["내용"]], ["테이블한글명이 행마다 다름 → 첫 값 사용"])
+        sql, r = self.ddl(self.book(col_h=["다른 헤더"] + COL_H[1:]))                                 # 헤더가 없어도 DDL 은 만듦
+        self.assertIn("COMMENT 'PK : order_id'", sql)
+        self.assertIn("PK 만 들어감 2개", r.build_report().text)
 
     def test_columns_after_m_are_ignored(self):
         cols = [c + ["X", "bigint", 99] for c in self.COLS]
