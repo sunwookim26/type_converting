@@ -14,7 +14,7 @@ from bronzeddl.excel import COLUMN_SHEET, MAPPING_SHEET, OUT_HEADERS, TABLE_SHEE
 class BronzeExcelReader(Component):
     display_name = "Bronze 설계 엑셀 읽기"
     description = ("Bronze 설계 엑셀 템플릿의 '칼럼정의'·'테이블정의'·'매핑정의' 시트를 읽어 표 하나로 합친다. "
-                   "스키마는 테이블정의의 주제영역(대), COMMENT 는 매핑정의의 원천테이블.원천칼럼을 쓴다.")
+                   "스키마는 테이블정의의 주제영역(대)를 영문으로 바꾼 것, COMMENT 는 매핑정의의 원천테이블.원천칼럼을 쓴다.")
     icon = "file-spreadsheet"
     name = "BronzeExcelReader"
 

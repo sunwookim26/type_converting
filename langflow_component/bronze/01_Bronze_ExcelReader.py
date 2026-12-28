@@ -18,7 +18,8 @@ from langflow.schema.message import Message
 # bronzeddl excel: Bronze 설계 엑셀 템플릿(시트 여러 개) → DDL 컴포넌트가 읽는 행(dict) 목록 하나
 #
 # - 모든 시트: 1행 = 헤더, 2행부터 데이터. 세로로 병합된 칸은 병합된 모든 행에 같은 값이 있는 것으로 읽는다
-# - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결)
+# - '칼럼정의' 의 컬럼에 '테이블정의' 의 주제영역(대)를 스키마로 붙인다 (테이블명(영문)으로 연결).
+#   주제영역(대)는 아래 SUBJECT_SCHEMA 의 한글과 완전히 같아야 하고, 옆의 영문이 스키마가 된다
 # - '매핑정의' 의 원천테이블.원천칼럼을 COMMENT 로 붙인다 (테이블명·칼럼명(영문)으로 연결). 원천칼럼이 비면 '원천없음-{변환 설명}'
 # ===================================================================================
 import os
@@ -38,10 +39,20 @@ MAPPING_FIELDS = [("Table", "테이블명(영문)", "B"), ("Column", "칼럼명(
                   ("SrcColumn", "원천칼럼(복수 허용)", "R"), ("Desc", "변환 설명", "S")]
 MAPPING_LAST = 19                     # A~S
 NO_SOURCE = "원천없음"                 # 원천칼럼이 비어 있을 때의 COMMENT: 원천없음-{변환 설명}
+# 주제영역(대) → 스키마. 띄어쓰기까지 완전히 같아야 한다. 주제영역을 추가하거나 바꿀 때는 여기만 고친다
+SUBJECT_SCHEMA = {
+    "공통 마스터": "mst",
+    "제품 개발": "dev",
+    "제품 제조": "mfg",
+    "품질 관리": "qms",
+    "자산 관리": "asst",
+    "자재 관리": "mat",
+    "영업 배송": "sld",
+    "재무 회계": "fin",
+}
 # 스키마를 정할 수 없는 이유 (DDL 맨 위 주석에 그대로 나감)
-BLANK_SCHEMA, UNMAPPED_SCHEMA = "스키마명 없음", "맵핑된 스키마명 없음"
+BLANK_SCHEMA, UNMAPPED_SCHEMA, UNKNOWN_SUBJECT = "스키마명 없음", "맵핑된 스키마명 없음", "존재하지 않는 주제영역"
 OUT_HEADERS = ["Schema"] + [f for f, _ in COLUMN_FIELDS] + ["Comment", "스키마 비고"]
-HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 
 
 def _key(s):
@@ -120,6 +131,11 @@ def _names(names, limit=20):
     return f"{len(names)}개: " + ", ".join(names[:limit]) + (f" 외 {len(names) - limit}개" if len(names) > limit else "")
 
 
+def _shown(subject):
+    """주제영역 표시용. 칸 안의 줄바꿈은 눈에 보이게 \\n 으로"""
+    return re.sub(r"\r?\n", r"\\n", subject)
+
+
 def _one_line(s):
     """여러 줄로 적힌 칸 → 'A, B'"""
     return ", ".join(x.strip().rstrip(",").strip() for x in s.splitlines() if x.strip())
@@ -162,15 +178,14 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
     if not cols:
         raise ValueError(f"'{column_sheet or COLUMN_SHEET}' 시트에 데이터가 없습니다 (2행부터 읽음).")
 
-    schemas, spelling = {}, {}                                      # 테이블(소문자) → 주제영역(대) 목록 / 원래 표기
+    subjects, spelling = {}, {}                                     # 테이블(소문자) → 주제영역(대) 목록 / 원래 표기
     for t in tables:
         if t["Table"]:
             k = t["Table"].lower()
             spelling.setdefault(k, t["Table"])
-            found = schemas.setdefault(k, [])
-            schema = " ".join(t["Schema"].split())                   # 칸 안의 줄바꿈도 공백으로
-            if schema and schema not in found:
-                found.append(schema)
+            found = subjects.setdefault(k, [])
+            if t["Schema"] and t["Schema"] not in found:
+                found.append(t["Schema"])
 
     comments, mapped, no_src_table, no_desc = _comments(mapping)
     rows, used, defined, no_mapping = [], {}, set(), []
@@ -178,14 +193,16 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
         k = c["Table"].lower()
         if k:
             used.setdefault(k, c["Table"])
-        found = schemas.get(k, [])
-        row = {"Schema": found[0] if len(found) == 1 else "", "스키마 비고": ""}
-        if k not in schemas:
+        found = subjects.get(k, [])
+        row = {"Schema": SUBJECT_SCHEMA.get(found[0], "") if len(found) == 1 else "", "스키마 비고": ""}
+        if k not in subjects:
             row["스키마 비고"] = UNMAPPED_SCHEMA
         elif not found:
             row["스키마 비고"] = BLANK_SCHEMA
         elif len(found) > 1:                                        # 둘 이상이면 어느 것인지 알 수 없어 비워 둠
-            row["스키마 비고"] = f"스키마명이 여러 개 ({' / '.join(found)})"
+            row["스키마 비고"] = f"스키마명이 여러 개 ({' / '.join(map(_shown, found))})"
+        elif not row["Schema"]:
+            row["스키마 비고"] = UNKNOWN_SUBJECT
         if not k:
             row["스키마 비고"] = ""
         row.update(c)
@@ -203,14 +220,13 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
     lines = [f"엑셀 읽기 완료: 테이블 {len(used)}개 / 컬럼 {n_cols}개",
              f"COMMENT: 원천테이블.원천칼럼 {n_src}개 / {NO_SOURCE} {n_none}개 / 매핑 없음 {n_cols - n_src - n_none}개"]
     only_mapping = [n for k, n in mapped.items() if k not in defined]
-    no_table = [n for k, n in used.items() if k not in schemas]
-    no_schema = [n for k, n in used.items() if k in schemas and not schemas[k]]
-    many = [f"{n}({' / '.join(schemas[k])})" for k, n in used.items() if len(schemas.get(k, [])) > 1]
+    no_table = [n for k, n in used.items() if k not in subjects]
+    no_schema = [n for k, n in used.items() if k in subjects and not subjects[k]]
+    many = [f"{n}({' / '.join(map(_shown, subjects[k]))})" for k, n in used.items() if len(subjects.get(k, [])) > 1]
+    unknown = [f"{n}({_shown(subjects[k][0])})" for k, n in used.items()
+               if len(subjects.get(k, [])) == 1 and subjects[k][0] not in SUBJECT_SCHEMA]
     only_def = [n for k, n in spelling.items() if k not in used]
-    decided = sorted({schemas[k][0] for k in used if len(schemas.get(k, [])) == 1})
-    hangul = [s for s in decided if HANGUL.search(s)]
-    odd = [s for s in decided if s not in hangul and not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", s)]
-    if no_table or no_schema or many:
+    if no_table or no_schema or many or unknown:
         lines += ["", "[확인 필요] 스키마를 정할 수 없어 DDL 에서 빠지는 테이블"]
         if no_table:
             lines.append(f"- {UNMAPPED_SCHEMA} (테이블정의 시트에 없는 테이블) {_names(no_table)}")
@@ -218,6 +234,9 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             lines.append(f"- {BLANK_SCHEMA} (주제영역(대)가 빈칸) {_names(no_schema)}")
         if many:
             lines.append(f"- 스키마명이 여러 개 (주제영역(대)가 서로 다름) {_names(many)}")
+        if unknown:
+            lines.append(f"- {UNKNOWN_SUBJECT} (띄어쓰기까지 같아야 함) {_names(unknown)}")
+            lines.append(f"  쓸 수 있는 주제영역: {', '.join(SUBJECT_SCHEMA)}")
     if no_mapping or no_src_table or no_desc:
         lines += ["", "[확인 필요] COMMENT"]
         if no_mapping:
@@ -226,12 +245,8 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
             lines.append(f"- 원천칼럼만 있고 원천테이블이 비어 있음 {_names(no_src_table)}")
         if no_desc:
             lines.append(f"- 원천칼럼도 변환 설명도 비어 있음 {_names(no_desc)}")
-    if hangul or odd or only_def or only_mapping or notes:
+    if only_def or only_mapping or notes:
         lines += ["", "[참고]"] + [f"- {n}" for n in notes]
-        if hangul:
-            lines.append(f"- 한글이 들어간 스키마명 → 영문 선언 필요 {_names(hangul)}")
-        if odd:
-            lines.append(f"- 공백/특수문자가 있거나 숫자로 시작하는 스키마명 → 수정 필요 {_names(odd)}")
         if only_def:
             lines.append(f"- 테이블정의에만 있고 칼럼정의에 컬럼이 없음 {_names(only_def)}")
         if only_mapping:
@@ -242,7 +257,7 @@ def read_design(path, column_sheet=COLUMN_SHEET, table_sheet=TABLE_SHEET, mappin
 class BronzeExcelReader(Component):
     display_name = "Bronze 설계 엑셀 읽기"
     description = ("Bronze 설계 엑셀 템플릿의 '칼럼정의'·'테이블정의'·'매핑정의' 시트를 읽어 표 하나로 합친다. "
-                   "스키마는 테이블정의의 주제영역(대), COMMENT 는 매핑정의의 원천테이블.원천칼럼을 쓴다.")
+                   "스키마는 테이블정의의 주제영역(대)를 영문으로 바꾼 것, COMMENT 는 매핑정의의 원천테이블.원천칼럼을 쓴다.")
     icon = "file-spreadsheet"
     name = "BronzeExcelReader"
 

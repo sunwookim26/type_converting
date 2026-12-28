@@ -487,7 +487,7 @@ class ExcelReaderTest(unittest.TestCase):
     COLS = [["주문", "BRZ_ORDER", 2, "금액", "ORDER_AMT", "", "N", "N", "Y", "decimal", None, 18, 2],
             ["주문", "BRZ_ORDER", 1, "번호", "ORDER_ID", "", "Y", "N", "N", "biginteger", None, None, None],
             ["고객", "brz_cust", 1, "이름", "cust_nm", "", "N", "N", "Y", "varchar", 50, None, None]]
-    TABS = [["영업", "주문", "주문", "brz_order", "설명"], ["sales", "고객", "고객", "BRZ_CUST ", "설명"]]
+    TABS = [["영업 배송", "주문", "주문", "brz_order", "설명"], ["공통 마스터 ", "고객", "고객", "BRZ_CUST ", "설명"]]
     MAPS = [map_row("brz_order", "order_amt", "TB_ORD", "AMT"), map_row("BRZ_ORDER", "ORDER_ID", "TB_ORD", None),
             map_row("brz_cust", "CUST_NM", "TB_CUST", "FIRST_NM\nLAST_NM")]
 
@@ -531,12 +531,11 @@ class ExcelReaderTest(unittest.TestCase):
 
     def test_excel_to_ddl(self):
         sql, r = self.ddl(self.book())
-        self.assertTrue(sql.startswith('-- PK : order_id\n-- ***스키마명 영문 선언 필요!!\n'
-                                       'CREATE TABLE IF NOT EXISTS my_catalog."영업".brz_order ('), sql)
+        self.assertTrue(sql.startswith('-- PK : order_id\nCREATE TABLE IF NOT EXISTS my_catalog.sld.brz_order ('), sql)
         self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '원천없음-그대로',\n"                 # 속성순번 순서, R열 빈칸
                       "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)", sql)
         self.assertIn("cust_nm varchar COMMENT 'TB_CUST.FIRST_NM, LAST_NM'", sql)                          # 여러 줄 칸
-        self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.sales.brz_cust (", sql)          # 영문 스키마는 경고 없음
+        self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.mst.brz_cust (", sql)            # 앞뒤 공백은 무시
         self.assertIn("테이블 2개 / 컬럼 3개", r.build_report().text)
 
     def test_columns_after_m_are_ignored(self):
@@ -549,15 +548,15 @@ class ExcelReaderTest(unittest.TestCase):
     def test_schema_not_resolved(self):
         cols = self.COLS + [["", n, 1, "", "id", "", "Y", "N", "N", "integer", None, None, None]
                             for n in ("t_none", "t_blank", "t_dup")]
-        tabs = self.TABS + [[None, "", "", "t_blank", ""], ["a", "", "", "t_dup", ""], ["b", "", "", "t_dup", ""],
-                            ["a", "", "", "t_unused", ""]]
+        tabs = self.TABS + [[None, "", "", "t_blank", ""], ["제품 개발", "", "", "t_dup", ""],
+                            ["제품 제조", "", "", "t_dup", ""], ["제품 개발", "", "", "t_unused", ""]]
         sql, r = self.ddl(self.book(cols, tabs))
         self.assertEqual(sql.count("CREATE TABLE"), 2)
         self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 3개 =====\n-- t_none : 맵핑된 스키마명 없음\n"
-                                       "-- t_blank : 스키마명 없음\n-- t_dup : 스키마명이 여러 개 (a / b)\n\n-- PK : order_id"), sql)
+                                       "-- t_blank : 스키마명 없음\n-- t_dup : 스키마명이 여러 개 (제품 개발 / 제품 제조)\n\n-- PK : order_id"), sql)
         rep = r.build_report().text
-        for s in ("맵핑된 스키마명 없음 (테이블정의 시트에 없는 테이블) 1개: t_none", "(주제영역(대)가 빈칸) 1개: t_blank", "t_dup(a / b)", "컬럼이 없음 1개: t_unused",
-                  "영문 선언 필요 1개: 영업"):
+        for s in ("맵핑된 스키마명 없음 (테이블정의 시트에 없는 테이블) 1개: t_none", "(주제영역(대)가 빈칸) 1개: t_blank", "t_dup(제품 개발 / 제품 제조)",
+                  "컬럼이 없음 1개: t_unused"):
             self.assertIn(s, rep)
 
     def test_header_and_sheet_name_variants(self):
@@ -593,7 +592,7 @@ class ExcelReaderTest(unittest.TestCase):
                 col(None, "both", None), col(4, "amt", "decimal"), col(5, None, "date"), col("a", "bad_no", "date"),
                 col(6, "ok_amt", "decimal", prec=10), col(7, None, "date", table="t_noname"),
                 col(None, "x", "date", table="t_nosort"), col(8, "lost", "date", table=None)]
-        tabs = [["sales", "", "", t, ""] for t in ("t_a", "t_noname", "t_nosort")]
+        tabs = [["공통 마스터", "", "", t, ""] for t in ("t_a", "t_noname", "t_nosort")]
         sql, _ = self.ddl(self.book(cols, tabs))
         self.assertEqual(sql.split("CREATE TABLE")[0], "\n".join([
             "-- ===== DDL 을 만들지 않은 테이블 2개 =====",
@@ -611,18 +610,39 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
 
-    def test_schema_with_odd_characters(self):
-        """공백/특수문자 스키마도 빼지 않고 따옴표로 감싸 만들고 주석으로 알림"""
-        names = {"t_a": " Sales Order ", "t_b": "S&OP", "t_c": "Sales\nOrder", "t_d": "1st", "t_e": "order", "t_f": "영업 (국내)", "t_g": "sales"}
+    def test_subject_to_schema(self):
+        """주제영역(대) 8개 → 스키마. 띄어쓰기까지 같아야 함"""
+        want = {"공통 마스터": "mst", "제품 개발": "dev", "제품 제조": "mfg", "품질 관리": "qms",
+                "자산 관리": "asst", "자재 관리": "mat", "영업 배송": "sld", "재무 회계": "fin"}
+        bad = ["공통마스터", "품질  관리", "영업", "영업/배송", "qms", "Sales Order", "재무\n회계", "제품 개발1"]
+        names = {f"t_{i}": s for i, s in enumerate(list(want) + bad)}
         cols = [["", t, "001", "", "id", "", "Y", "N", "N", "integer", None, None, None] for t in names]
-        sql, r = self.ddl(self.book(cols, [[s, "", "", t, ""] for t, s in names.items()]))
+        path = self.book(cols, [[s, "", "", t, ""] for t, s in names.items()])
+        sql, r = self.ddl(path)
+        self.assertEqual(sql.count("CREATE TABLE"), 8)
+        for t, s in list(names.items())[:8]:
+            self.assertIn(f"-- PK : id\nCREATE TABLE IF NOT EXISTS my_catalog.{want[s]}.{t} (\n", sql)
+        self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 8개 =====\n" + "".join(
+            f"-- t_{i} : 존재하지 않는 주제영역\n" for i in range(8, 16)) + "\n"), sql)
+        self.assertNotIn("***스키마명", sql)
+        rep = r.build_report().text
+        for s in ("존재하지 않는 주제영역 (띄어쓰기까지 같아야 함) 8개: t_8(공통마스터)", "t_14(재무\\n회계)", "쓸 수 있는 주제영역: 공통 마스터, 제품 개발"):
+            self.assertIn(s, rep)
+        v = self.comp("Bronze_Validator.py", "BronzeTypeValidator", metadata=[r.build_design()]).build_issues()
+        got = [x["내용"] for x in v.to_dict(orient="records") if x["수준"] == ERROR]
+        self.assertEqual(got, ["존재하지 않는 주제영역 → 테이블 제외"] * 8)
+
+    def test_schema_with_odd_characters(self):
+        """스키마를 직접 넣은 표: 공백/특수문자 스키마도 빼지 않고 따옴표로 감싸 만들고 주석으로 알림"""
+        names = {"t_a": " Sales Order ", "t_b": "S&OP", "t_c": "Sales\nOrder", "t_d": "1st", "t_e": "order", "t_f": "영업 (국내)", "t_g": "sales"}
+        sql = build_ddl([{"Schema": s, "Table": t, "Column": "id", "DataType": "integer", "PK_YN": "Y"} for t, s in names.items()],
+                        DDLOptions(catalog="my_catalog", require_schema=True)).sql()
         self.assertEqual(sql.count("CREATE TABLE"), len(names))
         for t, note, full in (("t_a", "공백/특수문자 수정 필요!!", '"sales order"'), ("t_b", "공백/특수문자 수정 필요!!", '"s&op"'),
                               ("t_c", "공백/특수문자 수정 필요!!", '"sales order"'), ("t_d", "수정 필요 (숫자로 시작)!!", '"1st"'),
                               ("t_e", "수정 필요 (Presto 예약어)!!", '"order"'), ("t_f", "영문 선언 필요!!", '"영업 (국내)"')):
-            self.assertIn(f"-- PK : id\n-- ***스키마명 {note}\nCREATE TABLE IF NOT EXISTS my_catalog.{full}.{t} (\n", sql)
-        self.assertIn("-- PK : id\nCREATE TABLE IF NOT EXISTS my_catalog.sales.t_g (", sql)
-        self.assertIn("수정 필요 3개: 1st, S&OP, Sales Order", r.build_report().text)
+            self.assertIn(f"-- ***스키마명 {note}\nCREATE TABLE IF NOT EXISTS my_catalog.{full}.{t} (\n", sql)
+        self.assertIn("CREATE TABLE IF NOT EXISTS my_catalog.sales.t_g (", sql)
 
     def test_table_name_error_reason(self):
         rows_ = [{"Schema": "s", "Table": "주문 표", "Column": "id", "DataType": "integer"}]
@@ -633,7 +653,7 @@ class ExcelReaderTest(unittest.TestCase):
     def test_sort_number_formats(self):
         cols = [["", "t_a", n, "", c, "", "N", "N", "Y", "date", None, None, None]
                 for n, c in (("010", "j"), ("002", "b"), ("001", "a"), (3.0, "c"), ("3번", "x"))]
-        sql, _ = self.ddl(self.book(cols, [["sales", "", "", "t_a", ""]]))
+        sql, _ = self.ddl(self.book(cols, [["공통 마스터", "", "", "t_a", ""]]))
         self.assertIn("src_sys_cd varchar,\n    a date,\n    b date,\n    c date,\n    j date\n)", sql)
         self.assertIn("-- x : 속성순번이 숫자가 아님 (3번) (컬럼 제외)", sql)
 
@@ -643,7 +663,7 @@ class ExcelReaderTest(unittest.TestCase):
         from openpyxl.styles import Alignment
         cols = [["", t, n, "", c, "", "N", "N", "Y", "date", None, None, None]
                 for t in ("t_a", "t_b", "t_c") for n, c in ((1, "x"), (2, "y"))]
-        path = self.book(cols, [["영업", "", "", "t_a", ""], [None, "", "", "t_b", ""], [None, "", "", "t_c", ""]])
+        path = self.book(cols, [["영업 배송", "", "", "t_a", ""], [None, "", "", "t_b", ""], [None, "", "", "t_c", ""]])
         wb = openpyxl.load_workbook(path)
         t, c = wb["테이블정의"], wb["칼럼정의"]
         t.merge_cells("A2:A3")                                                  # t_a, t_b 만 병합. t_c 는 빈칸
@@ -654,7 +674,7 @@ class ExcelReaderTest(unittest.TestCase):
         sql, _ = self.ddl(path)
         self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 1개 =====\n-- t_c : 스키마명 없음\n\n"), sql)
         for name in ("t_a", "t_b"):
-            self.assertIn(f'my_catalog."영업".{name} (\n    btch_id varchar,\n    base_dt date,\n    ld_dtm timestamp,\n'
+            self.assertIn(f'my_catalog.sld.{name} (\n    btch_id varchar,\n    base_dt date,\n    ld_dtm timestamp,\n'
                           "    src_sys_cd varchar,\n    x date,\n    y date\n)", sql)
 
     def test_exception_list(self):
@@ -665,8 +685,8 @@ class ExcelReaderTest(unittest.TestCase):
                 col("t_a", 3, "amt", "decimal"), col("t_a", 4, None, "date"), col("T_B", 1, "ok", "date"),
                 col("T_B", 2, "stat", None), col("t_c", 1, "ok", "date"), col("pur_po", 1, "id", "integer"),
                 col("loc_rltn", 1, "id", "integer"), col("t_bad", 1, "x", "smallint"), col(None, 1, "lost", "date")]
-        tabs = [["영업 (국내)", "", "", "t_a", ""], ["sales", "", "", "t_b", ""], ["sales", "", "", "t_c", ""],
-                [None, "", "", "pur_po", ""], ["sales", "", "", "t_bad", ""]]
+        tabs = [["영업 배송", "", "", "t_a", ""], ["공통 마스터", "", "", "t_b", ""], ["공통 마스터", "", "", "t_c", ""],
+                [None, "", "", "pur_po", ""], ["공통 마스터", "", "", "t_bad", ""]]
         sql, _ = self.ddl(self.book(cols, tabs))
         Message = self.mods["langflow.schema.message"].Message
         for value in (sql, Message(text=sql)):
@@ -692,7 +712,7 @@ class ExcelReaderTest(unittest.TestCase):
     def test_comment_lines_stay_in_comment(self):
         cols = [["", "t_a", 1, "", "id", "", "Y", "N", "N", "integer", None, None, None],
                 ["", "t_a", "1\nDROP TABLE x;", "", "bad", "", "N", "N", "N", "date", None, None, None]]
-        sql, _ = self.ddl(self.book(cols, [["sales", "", "", "t_a", ""]]))
+        sql, _ = self.ddl(self.book(cols, [["공통 마스터", "", "", "t_a", ""]]))
         self.assertIn("-- bad : 속성순번이 숫자가 아님 (1 DROP TABLE x;) (컬럼 제외)\nCREATE", sql)
 
     def test_mapping_header_by_position(self):
