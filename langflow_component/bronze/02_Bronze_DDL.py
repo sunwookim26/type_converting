@@ -770,8 +770,6 @@ def render_table(cols, opt, notes=(), dropped_pks=()):
     full = ".".join(quote_ident(p) for p in parts)
     lines = []
     cols = ordered(cols)
-    pks = [c.column.lower() for c in cols if c.pk] + [f"{n}(제외됨)" for n in dropped_pks]
-    lines.append(f"-- PK : {', '.join(pks) or '없음'}")           # Iceberg/Presto 는 PK 제약이 없어 주석으로만 남김
     if schema and schema_problem(schema):
         lines.append(f"-- ***스키마명 {schema_problem(schema)[0]}!!")
     lines += [_comment_line(n) for n in notes]
@@ -788,9 +786,10 @@ def render_table(cols, opt, notes=(), dropped_pks=()):
         body.append(line)
     lines.append(",\n".join(body))
     lines.append(")")
+    # Iceberg/Presto 는 PK 제약이 없어 테이블 COMMENT 에 적는다. 테이블 설명이 있으면 그 뒤에 붙인다
+    pks = [c.column.lower() for c in cols if c.pk] + [f"{n}(제외됨)" for n in dropped_pks]
     tc = next((c.table_comment for c in cols if c.table_comment), "")
-    if tc:
-        lines.append(f"COMMENT {sql_str(tc)}")
+    lines.append("COMMENT " + sql_str(f"{tc + ' / ' if tc else ''}PK : {', '.join(pks) or '없음'}"))
     props = []
     if opt.file_format:
         props.append(("format", sql_str(opt.file_format.upper())))

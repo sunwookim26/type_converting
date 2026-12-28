@@ -39,7 +39,7 @@
 | B | 테이블명(영문) | 테이블명 |
 | C | 속성순번 | 컬럼 순서 |
 | E | 칼럼명(영문) | 컬럼명 |
-| G | PK 여부 | DDL 위 주석 |
+| G | PK 여부 | 테이블 COMMENT |
 | I | NULL 허용 | `NOT NULL` (옵션을 켤 때만) |
 | J | 데이터 타입 | 표준 타입 → Presto Iceberg 타입 |
 | L, M | 정밀도, 스케일 | decimal 자릿수. K열 길이는 DDL 에 쓰지 않음 |
@@ -97,16 +97,19 @@
 -- loc_rltn : 맵핑된 스키마명 없음
 -- itm_grp : 존재하지 않는 주제영역
 
--- PK : order_id, order_dtm
 -- rmk : 속성순번 없음 (컬럼 제외)
 CREATE TABLE IF NOT EXISTS my_catalog.sld.brz_order (
     ...
     order_id bigint COMMENT '원천없음-채번',
     order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'
+)
+COMMENT 'PK : order_id, order_dtm'
+WITH (
+    ...
 ```
 
 - **맨 위**: DDL 을 만들지 않은 테이블과 이유. 주제영역(대)가 빈칸이면 `스키마명 없음`, 테이블정의에 없으면 `맵핑된 스키마명 없음`, 8개에 없는 값이면 `존재하지 않는 주제영역` 입니다.
-- **테이블마다**: 첫 줄에 PK 컬럼을 적습니다. PK 가 없으면 `-- PK : 없음`, 빠진 컬럼이 PK 면 `key2(제외됨)` 으로 적습니다.
+- **PK**: 주석이 아니라 **테이블 COMMENT** 에 `PK : 컬럼1, 컬럼2` 로 넣습니다. PK 가 없으면 `PK : 없음`, 빠진 컬럼이 PK 면 `key2(제외됨)` 으로 적습니다. 만든 뒤에는 `SHOW CREATE TABLE` 로 봅니다.
 - 엑셀 읽기를 거치지 않고 스키마를 직접 넣은 표를 연결했을 때만: 스키마에 한글이 한 글자라도 있으면 `***스키마명 영문 선언 필요!!` 를, 영문이라도 공백이나 특수문자가 있으면(`Sales Order`, `S&OP`) `***스키마명 공백/특수문자 수정 필요!!` 를 넣습니다. 스키마 이름을 고친 뒤 실행하세요.
 - 뺀 컬럼은 `컬럼명 : 이유 (컬럼 제외)` 로 적습니다. 칼럼명(영문)이 없으면 엑셀 행 번호로 적습니다.
 
@@ -157,7 +160,7 @@ itm_grp : 존재하지 않는 주제영역
 | `Table` | ✔ | 테이블명 |
 | `Column` | ✔ | 컬럼명 |
 | `Sort` | | 컬럼 순서. 빈 컬럼은 빠짐. 표 전체에 값이 하나도 없으면 엑셀 행 순서 |
-| `PK_YN` | | DDL 위에 `-- PK : ...` 주석. PK 인데 Nullable = Y, 실수형이면 경고 |
+| `PK_YN` | | 테이블 COMMENT 에 `PK : ...`. PK 인데 Nullable = Y, 실수형이면 경고 |
 | `FK_YN` | | DDL 에 쓰지 않음 (Iceberg/Presto 는 FK 제약 없음). 읽기만 함 |
 | `Nullable` | | `Y`/`N`. 기본은 DDL 에 반영 안 함. 옵션을 켜면 `N` → `NOT NULL` |
 | `DataType` | ✔ | Presto 타입 (`varchar`, `bigint`, `decimal`, `timestamp` …) |
@@ -234,7 +237,6 @@ itm_grp : 존재하지 않는 주제영역
 -- ===== DDL 을 만들지 않은 테이블 1개 =====
 -- brz_cust : 만들 수 있는 컬럼이 없음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)
 
--- PK : order_id
 -- tax_amt : decimal 정밀도 없음 (컬럼 제외)
 CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
     btch_id varchar,
@@ -246,6 +248,7 @@ CREATE TABLE IF NOT EXISTS iceberg_data.bronze.brz_order (
     order_amt decimal(18,2),
     reg_dtm timestamp
 )
+COMMENT 'PK : order_id'
 WITH (
     format = 'PARQUET',
     partitioning = ARRAY['base_dt']

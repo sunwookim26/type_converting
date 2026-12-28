@@ -165,7 +165,9 @@ class DDLTest(unittest.TestCase):
         self.assertNotIn("bronze.brz_cust", sql)                   # 오류 테이블 제외
         why = "오류 있음 (grade: 'smallint': Presto Iceberg 타입이 아님 → integer)"
         self.assertEqual(res.skipped, [("bronze.brz_cust", why)])
-        self.assertTrue(sql.startswith(f"-- ===== DDL 을 만들지 않은 테이블 1개 =====\n-- brz_cust : {why}\n\n-- PK"), sql)
+        self.assertTrue(sql.startswith(f"-- ===== DDL 을 만들지 않은 테이블 1개 =====\n-- brz_cust : {why}\n\nCREATE TABLE"), sql)
+        self.assertIn("\n)\nCOMMENT 'PK : 없음'\nWITH (\n    format", sql)      # 컬럼 목록 다음, WITH 앞
+        self.assertNotIn("-- PK", sql)
 
     def test_keep_error_tables(self):
         sql = build_ddl(self.R, DDLOptions(skip_error_tables=False)).sql()
@@ -177,11 +179,10 @@ class DDLTest(unittest.TestCase):
                  headers=H + ["컬럼한글명", "PK", "테이블한글명"])
         sql = build_ddl(r, DDLOptions(schema="bronze", audit_columns=True, if_not_exists=False,
                                       table_properties="format_version=2\npartitioning=ARRAY['id']")).sql()
-        self.assertIn("-- PK : id", sql)
         self.assertIn("CREATE TABLE bronze.brz_a (", sql)
         self.assertIn("    btch_id varchar,\n    base_dt date,\n    ld_dtm timestamp,\n    src_sys_cd varchar,\n"
                       "    id bigint COMMENT '아이디'\n)", sql)
-        self.assertIn("COMMENT '주문''s'", sql)
+        self.assertIn(")\nCOMMENT '주문''s / PK : id'\nWITH (", sql)                  # 테이블 설명이 있으면 뒤에 붙임
         self.assertIn("format_version = 2", sql)
         self.assertIn("partitioning = ARRAY['id']", sql)
 
@@ -372,7 +373,7 @@ class LogicalDesignHeaderTest(unittest.TestCase):
         sql = build_ddl(self.R).sql()
         self.assertIn("CREATE TABLE IF NOT EXISTS bronze.brz_order (\n    order_id bigint,\n    cust_nm varchar,\n"
                       "    order_amt decimal(18,2)\n)", sql)
-        self.assertIn("-- PK : order_id", sql)
+        self.assertIn(")\nCOMMENT 'PK : order_id'\nWITH (", sql)
         self.assertNotIn("NOT NULL", sql)                          # 기본은 Nullable 반영 안 함
 
     def test_decimal_without_precision(self):
@@ -387,7 +388,7 @@ class LogicalDesignHeaderTest(unittest.TestCase):
                          [(ERROR, c, "decimal 정밀도 없음 → 컬럼 제외") for c in "abc"]
                          + [(ERROR, "d", "decimal 정밀도가 숫자가 아님 (-) → 컬럼 제외"), (ERROR, "e", "decimal 정밀도 없음 → 컬럼 제외")])
         sql = build_ddl(r).sql()                                              # 테이블은 만들어짐
-        self.assertIn("-- PK : 없음\n-- a : decimal 정밀도 없음 (컬럼 제외)\n-- b : decimal 정밀도 없음 (컬럼 제외)\n"
+        self.assertIn("-- a : decimal 정밀도 없음 (컬럼 제외)\n-- b : decimal 정밀도 없음 (컬럼 제외)\n"
                       "-- c : decimal 정밀도 없음 (컬럼 제외)\n-- d : decimal 정밀도가 숫자가 아님 (-) (컬럼 제외)\n"
                       "-- e : decimal 정밀도 없음 (컬럼 제외)\nCREATE TABLE IF NOT EXISTS bronze.t (\n    id integer,\n"
                       "    ok1 decimal(18,2),\n    ok2 decimal(10,3)\n)", sql)
@@ -531,11 +532,11 @@ class ExcelReaderTest(unittest.TestCase):
 
     def test_excel_to_ddl(self):
         sql, r = self.ddl(self.book())
-        self.assertTrue(sql.startswith('-- PK : order_id\nCREATE TABLE IF NOT EXISTS my_catalog.sld.brz_order ('), sql)
+        self.assertTrue(sql.startswith('CREATE TABLE IF NOT EXISTS my_catalog.sld.brz_order ('), sql)
         self.assertIn("src_sys_cd varchar,\n    order_id bigint COMMENT '원천없음-그대로',\n"                 # 속성순번 순서, R열 빈칸
-                      "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)", sql)
+                      "    order_amt decimal(18,2) COMMENT 'TB_ORD.AMT'\n)\nCOMMENT 'PK : order_id'\nWITH (", sql)
         self.assertIn("cust_nm varchar COMMENT 'TB_CUST.FIRST_NM, LAST_NM'", sql)                          # 여러 줄 칸
-        self.assertIn("-- PK : 없음\nCREATE TABLE IF NOT EXISTS my_catalog.mst.brz_cust (", sql)            # 앞뒤 공백은 무시
+        self.assertIn("\n\nCREATE TABLE IF NOT EXISTS my_catalog.mst.brz_cust (", sql)            # 앞뒤 공백은 무시
         self.assertIn("테이블 2개 / 컬럼 3개", r.build_report().text)
 
     def test_columns_after_m_are_ignored(self):
@@ -553,7 +554,7 @@ class ExcelReaderTest(unittest.TestCase):
         sql, r = self.ddl(self.book(cols, tabs))
         self.assertEqual(sql.count("CREATE TABLE"), 2)
         self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 3개 =====\n-- t_none : 맵핑된 스키마명 없음\n"
-                                       "-- t_blank : 스키마명 없음\n-- t_dup : 스키마명이 여러 개 (제품 개발 / 제품 제조)\n\n-- PK : order_id"), sql)
+                                       "-- t_blank : 스키마명 없음\n-- t_dup : 스키마명이 여러 개 (제품 개발 / 제품 제조)\n\nCREATE TABLE"), sql)
         rep = r.build_report().text
         for s in ("맵핑된 스키마명 없음 (테이블정의 시트에 없는 테이블) 1개: t_none", "(주제영역(대)가 빈칸) 1개: t_blank", "t_dup(제품 개발 / 제품 제조)",
                   "컬럼이 없음 1개: t_unused"):
@@ -600,14 +601,13 @@ class ExcelReaderTest(unittest.TestCase):
             "-- t_noname : 만들 수 있는 컬럼이 없음 (칼럼명(영문) 없음)",
             "-- ===== 테이블명(영문)이 없어 읽지 못한 행 1개 =====",
             "-- 엑셀 12행 : 테이블명(영문) 없음 (컬럼 lost)", "",
-            "-- PK : id, key2(제외됨)",
             "-- key2 : 속성순번 없음 (컬럼 제외)",
             "-- no_type : 데이터 타입 없음 (컬럼 제외)",
             "-- both : 속성순번 없음, 데이터 타입 없음 (컬럼 제외)",
             "-- amt : decimal 정밀도 없음 (컬럼 제외)",
             "-- bad_no : 속성순번이 숫자가 아님 (a) (컬럼 제외)",
             "-- 엑셀 7행 : 칼럼명(영문) 없음 (컬럼 제외)", ""]))
-        self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)", sql)
+        self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)\nCOMMENT 'PK : id, key2(제외됨)'\nWITH (", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
 
     def test_subject_to_schema(self):
@@ -621,7 +621,7 @@ class ExcelReaderTest(unittest.TestCase):
         sql, r = self.ddl(path)
         self.assertEqual(sql.count("CREATE TABLE"), 8)
         for t, s in list(names.items())[:8]:
-            self.assertIn(f"-- PK : id\nCREATE TABLE IF NOT EXISTS my_catalog.{want[s]}.{t} (\n", sql)
+            self.assertIn(f"\n\nCREATE TABLE IF NOT EXISTS my_catalog.{want[s]}.{t} (\n", sql)
         self.assertTrue(sql.startswith("-- ===== DDL 을 만들지 않은 테이블 8개 =====\n" + "".join(
             f"-- t_{i} : 존재하지 않는 주제영역\n" for i in range(8, 16)) + "\n"), sql)
         self.assertNotIn("***스키마명", sql)
