@@ -224,14 +224,28 @@ def to_int(v):
     raise ValueError(v)
 
 
-def no_decimal_precision(raw, precision):
-    """자릿수를 알 수 없는 decimal → 이유, 아니면 None. Length 로 대신하지 않는다."""
+DECIMAL_DEFAULT = (38, 18)        # decimal 의 정밀도와 스케일이 둘 다 비어 있을 때
+
+
+def decimal_problem(raw, precision, scale):
+    """정밀도/스케일이 잘못된 decimal → 이유, 아니면 None. 둘 다 비면 DECIMAL_DEFAULT, 하나만 비면 오류.
+    Length 로 대신하지 않는다."""
     if not re.fullmatch(r"decimal\s*(\(\s*\))?", text(raw).lower()):         # decimal(18,2) 처럼 타입에 적혀 있으면 됨
         return None
-    try:
-        return None if to_int(precision) else "decimal 정밀도 없음"            # 빈칸 또는 0
-    except ValueError:
-        return f"decimal 정밀도가 숫자가 아님 ({text(precision)})"
+    found = []
+    for name, v in (("정밀도", precision), ("스케일", scale)):
+        try:
+            found.append(to_int(v))
+        except ValueError:
+            return f"decimal {name}가 숫자가 아님 ({text(v)})" if name == "정밀도" else f"decimal {name}이 숫자가 아님 ({text(v)})"
+    p, s = found
+    if p is None and s is None:
+        return None
+    if p is None:
+        return "decimal 정밀도 없음"
+    if p == 0:
+        return "decimal 정밀도가 0"
+    return "decimal 스케일 없음" if s is None else None
 
 
 def validate_type(raw, precision=None, scale=None):
@@ -349,11 +363,13 @@ def _validate_decimal(raw, arg_list, p_col, s_col, msgs):
         p, s = p_in, s_in
     else:
         p, s = p_col, s_col
-        if p is None:
+        if p is None and s is None:
+            p, s = DECIMAL_DEFAULT
+            msgs.append((INFO, f"Precision, Scale 이 둘 다 비어 있음 → decimal({p},{s})"))
+        elif p is None:
             return None, msgs + [(ERROR, "decimal 인데 Precision 이 없음")]
-        if s is None:
-            s = 0
-            msgs.append((INFO, "Scale 이 비어 있음 → 0 (정수)"))
+        elif s is None:
+            return None, msgs + [(ERROR, "decimal 인데 Scale 이 없음")]
     if not 1 <= p <= 38:
         return None, msgs + [(ERROR, f"decimal({p},{s}): Precision 은 1~38")]
     if not 0 <= s <= p:
@@ -541,7 +557,7 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
         res.add(ERROR, None, "", "", "", str(e))
         return res
     if "precision" not in hm:
-        res.add(INFO, None, "", "", "", "Precision 열이 없음 → decimal 은 decimal(p,s) 로 적어야 함")
+        res.add(INFO, None, "", "", "", "Precision 열이 없음 → 자릿수가 없는 decimal 은 decimal(%d,%d)" % DECIMAL_DEFAULT)
     if "length" in hm:
         res.add(INFO, None, "", "", "", "Length 는 DDL 에 쓰지 않음 (Iceberg varchar 는 길이 없음)")
     if "fk" in hm:
@@ -582,12 +598,12 @@ def validate_rows(rows, header_overrides=None, default_schema="", audit_columns=
             missing.append(f"속성순번이 숫자가 아님 ({text(sort_raw)})")
         if not raw_type:
             missing.append("데이터 타입 없음")
-        no_prec = no_decimal_precision(raw_type, prec)
-        if missing or no_prec:
+        bad_dec = decimal_problem(raw_type, prec, sc)
+        if missing or bad_dec:
             tmsgs = [m for m in tmsgs if m[0] != ERROR] + [(WARN, f"{x} → 컬럼 제외") for x in missing]
-        if no_prec:                                             # 오류로 남기되 테이블은 살리고 그 컬럼만 뺀다
-            tmsgs.append((ERROR, f"{no_prec} → 컬럼 제외"))
-            missing.append(no_prec)
+        if bad_dec:                                             # 오류로 남기되 테이블은 살리고 그 컬럼만 뺀다
+            tmsgs.append((ERROR, f"{bad_dec} → 컬럼 제외"))
+            missing.append(bad_dec)
         nul = _nullable(get(r, "nullable"))
         if nul == "bad":
             tmsgs = tmsgs + [(WARN, f"Nullable '{text(get(r, 'nullable'))}' 을 알 수 없음 (Y/N) → NULL 허용으로 봄")]

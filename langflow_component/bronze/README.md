@@ -43,7 +43,7 @@
 | G | PK 여부 | 테이블 COMMENT |
 | I | NULL 허용 | `NOT NULL` (옵션을 켤 때만) |
 | J | 데이터 타입 | 표준 타입 → Presto Iceberg 타입 |
-| L, M | 정밀도, 스케일 | decimal 자릿수. K열 길이는 DDL 에 쓰지 않음 |
+| L, M | 정밀도, 스케일 | decimal 자릿수. 둘 다 비면 `decimal(38,18)`, 하나만 비면 오류. K열 길이는 DDL 에 쓰지 않음 |
 
 **테이블정의** (A~E열)
 
@@ -86,7 +86,8 @@
 **공통**
 
 - 테이블정의에 없는 테이블, 주제영역(대)가 비었거나 위 8개에 없거나 서로 다르게 두 번 적힌 테이블은 스키마를 정할 수 없어 DDL 을 만들지 않습니다. SQL 맨 위 주석과 **읽기 결과** 출력에 이름이 나옵니다.
-- **속성순번, 데이터 타입, 칼럼명(영문)** 이 비었거나 decimal 인데 정밀도가 없는 컬럼은 (길이가 있어도) 그 컬럼만 빼고 DDL 을 만듭니다. PK 여부, NULL 허용, 길이, 스케일은 비어 있어도 됩니다.
+- **속성순번, 데이터 타입, 칼럼명(영문)** 이 비었거나, decimal 인데 정밀도와 스케일 중 하나만 빈 컬럼은 그 컬럼만 빼고 DDL 을 만듭니다. PK 여부, NULL 허용, 길이는 비어 있어도 됩니다.
+- **decimal 인데 정밀도와 스케일이 둘 다 비어 있으면** `decimal(38,18)` 로 만듭니다 (길이가 있어도). 어떤 컬럼인지는 검증의 **[참고]** 에 나옵니다. 기본값을 바꾸려면 `bronzeddl/core.py` 의 `DECIMAL_DEFAULT` 를 고치고 다시 생성합니다.
 - 시트나 헤더가 없거나 파일을 열 수 없으면(문서 보안, 암호, `.xls`) 오류가 나고 멈춥니다.
 - 시트 이름이 다르면 고급 옵션에서 바꿉니다.
 
@@ -178,7 +179,7 @@ itm_grp : 존재하지 않는 주제영역
 |---|---|
 | 타입 | Presto 표기가 아니거나 Iceberg 에 없는 타입 + 바꿀 타입 안내: `string`/`nvarchar2`/`text` → varchar, `tinyint`/`smallint` → integer, `float` → real/double, `number`/`numeric` → decimal, `bool` → boolean, `blob` → varbinary, `json` → varchar 등 |
 | | 모르는 타입, `bigint(20)` 처럼 괄호를 받지 않는 타입에 괄호 |
-| decimal | **Precision 이 없음(빈칸, 0, 숫자가 아님) → 그 컬럼만 제외.** Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
+| decimal | **Precision, Scale 중 하나만 빈칸이거나, Precision 이 0 이거나, 숫자가 아님 → 그 컬럼만 제외.** Precision 1~38 밖, Scale 0~Precision 밖, 정수가 아님 |
 | 이름 | 한글·공백·특수문자, 숫자로 시작 (스키마명은 경고), Presto 예약어(`order`, `select`, `table` …) |
 | 중복 | 같은 테이블 안의 컬럼명 중복(대소문자 무시), 시스템 컬럼 4개와 이름이 겹침 |
 | 누락 | Schema/Table 빈칸, 필수 헤더 없음 |
@@ -198,7 +199,7 @@ itm_grp : 존재하지 않는 주제영역
 | PK 인데 Nullable = Y, PK 가 real/double | 그대로 생성 |
 | 같은 테이블명이 대소문자만 다르게 섞임, 테이블한글명이 행마다 다름 | 하나로 생성 |
 
-**참고** — `int` → `integer` 표기 통일, decimal Scale 빈칸 → 0, Sort 가 연속되지 않음, Length/FK_YN 은 DDL 에 안 씀,
+**참고** — `int` → `integer` 표기 통일, decimal 의 Precision·Scale 이 둘 다 빈칸 → `decimal(38,18)`, Sort 가 연속되지 않음, Length/FK_YN 은 DDL 에 안 씀,
 `time`/`timestamp with time zone`/`uuid` 는 Presto 버전 지원 확인, 복합 타입(`array(...)` 등)
 
 ## 옵션
@@ -278,7 +279,7 @@ tests/test_bronze.py                             python -m unittest tests.test_b
 | `date` | `date` | ✔ | |
 | `integer` | `integer` | ✔ | |
 | `biginteger` | `bigint` | ✔ | |
-| `decimal` | `decimal(p,s)` | ✔ | p 는 정수+소수 전체 자릿수 (최대 38). Precision 이 없으면 오류로 보고 그 컬럼을 뺌 |
+| `decimal` | `decimal(p,s)` | ✔ | p 는 정수+소수 전체 자릿수 (최대 38). 둘 다 비면 `decimal(38,18)`, 하나만 비면 오류로 보고 그 컬럼을 뺌 |
 | `binary` | `varbinary` | ✔ | Iceberg 의 binary 를 Presto 에서는 varbinary 로 적음 |
 | `timestamp` | `timestamp` | ✔ | |
 | `time` | `time` | ✔ | 엔진에 따라 미지원일 수 있음. 테스트 테이블로 먼저 확인 |

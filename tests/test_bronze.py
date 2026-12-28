@@ -68,9 +68,12 @@ class TypeTest(unittest.TestCase):
         self.ok("decimal", "decimal(18,2)", 18.0, "2")
         self.ok("decimal(18,2)", "decimal(18,2)")
         self.ok("decimal(10)", "decimal(10,0)")
-        self.ok("decimal", "decimal(10,0)", 10, None, level=INFO)
+        self.ok("decimal", "decimal(10,0)", 10, 0)
+        self.ok("decimal", "decimal(38,18)", level=INFO)                  # 둘 다 비면 기본값
+        self.ok("decimal()", "decimal(38,18)", "", " ", level=INFO)
         self.ok("decimal(10,2)", "decimal(10,2)", 12, 2, level=WARN)     # 데이터타입 값 우선
-        self.bad("decimal", contains="Precision 이 없음")
+        self.bad("decimal", None, 2, contains="Precision 이 없음")         # 하나만 비면 오류
+        self.bad("decimal", 10, None, contains="Scale 이 없음")
         self.bad("decimal", 40, 2, contains="1~38")
         self.bad("decimal", 0, 0, contains="1~38")
         self.bad("decimal", 10, 11, contains="Scale")
@@ -376,23 +379,25 @@ class LogicalDesignHeaderTest(unittest.TestCase):
         self.assertIn(")\nCOMMENT 'PK : order_id'\nWITH (", sql)
         self.assertNotIn("NOT NULL", sql)                          # 기본은 Nullable 반영 안 함
 
-    def test_decimal_without_precision(self):
-        """decimal 인데 Precision 이 없으면 Length 가 있어도 오류, 그 컬럼만 제외"""
+    def test_decimal_precision_and_scale(self):
+        """decimal: 정밀도·스케일이 둘 다 비면 (38,18), 하나만 비면 오류로 보고 그 컬럼만 제외. Length 는 보지 않음"""
         def d(no, name, typ, length=None, prec=None, scale=None):
             return ["bronze", "t", name, no, "N", "N", "Y", typ, length, prec, scale]
-        r = rows(d(1, "id", "integer"), d(2, "a", "decimal"), d(3, "b", "DECIMAL", 18, None, 2), d(4, "c", "decimal", 18, 0, 0),
-                 d(5, "d", "decimal", 18, "-", 2), d(6, "e", "decimal()"), d(7, "ok1", "decimal", None, 18, 2),
-                 d(8, "ok2", "decimal(10,3)"), headers=NEW_H)
+        r = rows(d(1, "id", "integer"), d(2, "def1", "decimal"), d(3, "def2", "DECIMAL", 18, " ", ""), d(4, "def3", "decimal()"),
+                 d(5, "a", "decimal", 18, None, 2), d(6, "b", "decimal", None, 18, None), d(7, "c", "decimal", None, None, 0),
+                 d(8, "d", "decimal", None, 0, 0), d(9, "e", "decimal", 18, "-", 2), d(10, "f", "decimal", None, 18, "x"),
+                 d(11, "ok1", "decimal", None, 18, 2), d(12, "ok2", "decimal", None, 18, 0), d(13, "ok3", "decimal(10,3)"), headers=NEW_H)
+        want = [("a", "decimal 정밀도 없음"), ("b", "decimal 스케일 없음"), ("c", "decimal 정밀도 없음"), ("d", "decimal 정밀도가 0"),
+                ("e", "decimal 정밀도가 숫자가 아님 (-)"), ("f", "decimal 스케일이 숫자가 아님 (x)")]
         res = validate_rows(r)
         self.assertEqual([(i.level, i.column, i.message) for i in res.issues if i.level != INFO],
-                         [(ERROR, c, "decimal 정밀도 없음 → 컬럼 제외") for c in "abc"]
-                         + [(ERROR, "d", "decimal 정밀도가 숫자가 아님 (-) → 컬럼 제외"), (ERROR, "e", "decimal 정밀도 없음 → 컬럼 제외")])
+                         [(ERROR, c, f"{why} → 컬럼 제외") for c, why in want])
+        self.assertEqual([i.column for i in res.issues if "decimal(38,18)" in i.message], ["def1", "def2", "def3"])
         sql = build_ddl(r).sql()                                              # 테이블은 만들어짐
-        self.assertIn("-- a : decimal 정밀도 없음 (컬럼 제외)\n-- b : decimal 정밀도 없음 (컬럼 제외)\n"
-                      "-- c : decimal 정밀도 없음 (컬럼 제외)\n-- d : decimal 정밀도가 숫자가 아님 (-) (컬럼 제외)\n"
-                      "-- e : decimal 정밀도 없음 (컬럼 제외)\nCREATE TABLE IF NOT EXISTS bronze.t (\n    id integer,\n"
-                      "    ok1 decimal(18,2),\n    ok2 decimal(10,3)\n)", sql)
-        bad = build_ddl(r + rows(d(9, "z", "smallint"), headers=NEW_H))       # 테이블을 뺀 이유는 z
+        self.assertIn("".join(f"-- {c} : {why} (컬럼 제외)\n" for c, why in want)
+                      + "CREATE TABLE IF NOT EXISTS bronze.t (\n    id integer,\n    def1 decimal(38,18),\n    def2 decimal(38,18),\n"
+                      "    def3 decimal(38,18),\n    ok1 decimal(18,2),\n    ok2 decimal(18,0),\n    ok3 decimal(10,3)\n)", sql)
+        bad = build_ddl(r + rows(d(14, "z", "smallint"), headers=NEW_H))      # 테이블을 뺀 이유는 z
         self.assertEqual(bad.skipped, [("bronze.t", "오류 있음 (z: 'smallint': Presto Iceberg 타입이 아님 → integer)")])
 
     def test_length_and_fk_are_info(self):
@@ -608,11 +613,11 @@ class ExcelReaderTest(unittest.TestCase):
         self.assertIn("변환 설명도 비어 있음 1개: BRZ_ORDER.ORDER_ID", r.build_report().text)
 
     def test_missing_cells_drop_only_that_column(self):
-        def col(no, name, typ, pk="N", prec=None, table="t_a"):
-            return ["", table, no, "", name, "", pk, None, None, typ, None, prec, None]
+        def col(no, name, typ, pk="N", prec=None, table="t_a", scale=None):
+            return ["", table, no, "", name, "", pk, None, None, typ, None, prec, scale]
         cols = [col(1, "ID", "integer", "Y"), col(None, "KEY2", "integer", "Y"), col(3, "no_type", None),
-                col(None, "both", None), col(4, "amt", "decimal"), col(5, None, "date"), col("a", "bad_no", "date"),
-                col(6, "ok_amt", "decimal", prec=10), col(7, None, "date", table="t_noname"),
+                col(None, "both", None), col(4, "amt", "decimal", scale=2), col(5, None, "date"), col("a", "bad_no", "date"),
+                col(6, "ok_amt", "decimal"), col(7, None, "date", table="t_noname"),
                 col(None, "x", "date", table="t_nosort"), col(8, "lost", "date", table=None)]
         tabs = [["공통 마스터", "", "", t, ""] for t in ("t_a", "t_noname", "t_nosort")]
         sql, _ = self.ddl(self.book(cols, tabs))
@@ -628,7 +633,7 @@ class ExcelReaderTest(unittest.TestCase):
             "-- amt : decimal 정밀도 없음 (컬럼 제외)",
             "-- bad_no : 속성순번이 숫자가 아님 (a) (컬럼 제외)",
             "-- 엑셀 7행 : 칼럼명(영문) 없음 (컬럼 제외)", ""]))
-        self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(10,0)\n)\nCOMMENT 'PK : id, key2(제외됨)'\nWITH (", sql)
+        self.assertIn("src_sys_cd varchar,\n    id integer,\n    ok_amt decimal(38,18)\n)\nCOMMENT 'PK : id, key2(제외됨)'\nWITH (", sql)
         self.assertEqual(sql.count("CREATE TABLE"), 1)
 
     def test_subject_to_schema(self):
@@ -703,7 +708,7 @@ class ExcelReaderTest(unittest.TestCase):
         def col(table, no, name, typ, prec=None):
             return ["", table, no, "", name, "", "N", None, None, typ, None, prec, None]
         cols = [col("t_a", 1, "id", "integer"), col("t_a", None, "rmk", "date"), col("t_a", None, "both", None),
-                col("t_a", 3, "amt", "decimal"), col("t_a", 4, None, "date"), col("T_B", 1, "ok", "date"),
+                col("t_a", 3, "amt", "decimal", 18), col("t_a", 4, None, "date"), col("T_B", 1, "ok", "date"),
                 col("T_B", 2, "stat", None), col("t_c", 1, "ok", "date"), col("pur_po", 1, "id", "integer"),
                 col("loc_rltn", 1, "id", "integer"), col("t_bad", 1, "x", "smallint"), col(None, 1, "lost", "date")]
         tabs = [["영업 배송", "", "", "t_a", ""], ["공통 마스터", "", "", "t_b", ""], ["공통 마스터", "", "", "t_c", ""],
@@ -715,7 +720,7 @@ class ExcelReaderTest(unittest.TestCase):
             self.assertEqual(got.split("\n"), [
                 "DDL 제외 목록: 컬럼 5개 / 테이블 4개", "",
                 "[컬럼 제외] 5개  (테이블명 - 컬럼명 : 이유)",
-                "t_a - rmk : 속성순번 없음", "t_a - both : 속성순번 없음, 데이터 타입 없음", "t_a - amt : decimal 정밀도 없음",
+                "t_a - rmk : 속성순번 없음", "t_a - both : 속성순번 없음, 데이터 타입 없음", "t_a - amt : decimal 스케일 없음",
                 "t_a - 엑셀 6행 : 칼럼명(영문) 없음", "t_b - stat : 데이터 타입 없음", "",
                 "[테이블 제외] 4개  (테이블명 : 이유)",
                 "pur_po : 스키마명 없음", "loc_rltn : 맵핑된 스키마명 없음",
